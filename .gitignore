@@ -19,3 +19,9 @@
 # Local temp artifacts
 **/.tmp/
 *.zip
+
+# Workers (Node.js)
+workers/*/node_modules/
+workers/*/dist/
+workers/*/.wrangler/
+workers/*/worker-configuration.d.ts

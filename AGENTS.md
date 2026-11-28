@@ -20,7 +20,9 @@
 
 - プロジェクト `chanuco`、API、SA（`chanoma-pubsub`、`chabashira-ingest` とその鍵）、Home Assistant の設定、1Password の item `gh-deploy/chabashira` は ochanuco/chabatake が持つ。ここでは作らない
 - トピック・dataset・表・その権限、Pub/Sub のサブスクリプションは `infra/envs/prod` が持つ
+- 取りにいく出どころの Worker は `workers/<出どころ>/` に置く。Gatus の external endpoint、その Access の service token、Environment `production` は ochanuco/chabatake が持つ
 
 ## 確かめ方
 
+- Worker: `workers/<出どころ>` で `pnpm run typecheck && pnpm test && pnpm run build`（CI と同じ）
 - infra: `op run --env-file=infra/envs/prod/.env.op -- tofu -chdir=infra/envs/prod plan`。手元の gcloud の認証で動かす（`GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`）
