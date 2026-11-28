@@ -59,10 +59,11 @@ resource "google_bigquery_table" "intervals_runs" {
 
 # Worker は insertAll だけを行う。鍵が漏れても届くのはこの 3 つの表への書き込みまで
 resource "google_bigquery_table_iam_member" "ingest_intervals" {
+  # 表のリソースをまるごと渡すと、廃止予定の属性まで読んで警告が出るので、名前だけを渡す
   for_each = {
-    activities = google_bigquery_table.intervals_activities
-    wellness   = google_bigquery_table.intervals_wellness
-    runs       = google_bigquery_table.intervals_runs
+    activities = { dataset_id = google_bigquery_table.intervals_activities.dataset_id, table_id = google_bigquery_table.intervals_activities.table_id }
+    wellness   = { dataset_id = google_bigquery_table.intervals_wellness.dataset_id, table_id = google_bigquery_table.intervals_wellness.table_id }
+    runs       = { dataset_id = google_bigquery_table.intervals_runs.dataset_id, table_id = google_bigquery_table.intervals_runs.table_id }
   }
 
   dataset_id = each.value.dataset_id
