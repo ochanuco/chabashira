@@ -1,0 +1,21 @@
+# OS/editor
+.DS_Store
+
+# Terraform (all envs)
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/*.tfplan
+**/plan.out
+**/crash.log
+**/crash.*.log
+**/override.tf
+**/override.tf.json
+**/*_override.tf
+**/*_override.tf.json
+**/*.tfvars
+**/*.tfvars.json
+
+# Local temp artifacts
+**/.tmp/
+*.zip

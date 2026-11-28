@@ -1,0 +1,26 @@
+# AGENTS
+
+ライフログの取得と加工。体・活動・家の記録を GCP プロジェクト `chanuco` の BigQuery に貯め、記録の主語（自分・家）ごとのマートに整える。
+
+## 層
+
+- `<出どころ>_raw`: 受け取ったまま。append-only。後から読み直せる形のまま保つ
+- `<出どころ>_ops`: 取得の運用の状態（カーソル、実行の記録）
+- `<主語>_stg`: raw の型をそろえ、重複を除いたもの
+- `<主語>_mart`: 使う側が読む表
+
+## 守ること
+
+- raw はやり直せない。取得は重複を許して書き、重複を除くのは stg でやる
+- 押してくる出どころ（Home Assistant）は選ばずに raw に流す。何を使うかは stg とマートで決める
+- 公開の repo なので、テストや例に実際の値（体重、entity の名前、住所、ID）を書かない
+- 秘密は 1Password に置く。コード・設定・state には入れない
+
+## 持ち分
+
+- プロジェクト `chanuco`、API、SA（`chanoma-pubsub` とその鍵）、Home Assistant の設定は ochanuco/chabatake が持つ。ここでは作らない
+- トピック・dataset・表・その権限、Pub/Sub のサブスクリプションは `infra/envs/prod` が持つ
+
+## 確かめ方
+
+- infra: `op run --env-file=infra/envs/prod/.env.op -- tofu -chdir=infra/envs/prod plan`。手元の gcloud の認証で動かす（`GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`）

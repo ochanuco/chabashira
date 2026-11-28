@@ -1,0 +1,7 @@
+[
+  { "name": "subscription_name", "type": "STRING", "mode": "NULLABLE", "description": "書き込んだ Pub/Sub のサブスクリプション" },
+  { "name": "message_id", "type": "STRING", "mode": "NULLABLE", "description": "Pub/Sub のメッセージ ID。重複を除くときの鍵" },
+  { "name": "publish_time", "type": "TIMESTAMP", "mode": "NULLABLE", "description": "Pub/Sub が受け取った時刻" },
+  { "name": "data", "type": "JSON", "mode": "NULLABLE", "description": "HA が送ったメッセージの本体" },
+  { "name": "attributes", "type": "JSON", "mode": "NULLABLE", "description": "メッセージの属性" }
+]
