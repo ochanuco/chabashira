@@ -52,7 +52,7 @@ h1 { font-size: 1.3rem; margin: 0; }
   <section class="cards" id="cards"></section>
   <section id="charts" style="display:grid;gap:12px"></section>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/echarts/5.5.1/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" integrity="sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfoAmONbzkgYPzR" crossorigin="anonymous"></script>
 <script>
 const METRICS = [
   { key: "hrv", label: "HRV", unit: "ms", good: "high", fmt: (v) => v.toFixed(0) },
