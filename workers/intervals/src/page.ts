@@ -1,5 +1,6 @@
 // /view/morning のページ。データは /api/morning から読む。描画は ECharts
-// 主役は「今朝の値が、いつもの幅（28 日の平均 ± 標準偏差）のどこにいるか」の物差し。90 日の流れはその下に控えめに置く
+// 指標ごとに 1 段: 数字・目盛りつきの物差し（帯が 28 日の平均 ± 標準偏差、丸が今朝）・流れのグラフ。
+// スマホは数字の横に直近 30 日の小さなグラフ、広い画面は右に 90 日のグラフを置く
 export const MORNING_PAGE = `<!doctype html>
 <html lang="ja">
 <head>
@@ -8,20 +9,20 @@ export const MORNING_PAGE = `<!doctype html>
 <title>朝の体調</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;400;500&display=swap">
 <style>
-/* 1 枚の面を罫線で区切る。各行は 名前と数字 → 物差し → 一言。下に 90 日の流れ */
 :root {
   --mist: #eaf0f3;
   --paper: #f7fafb;
   --ink: #1d2830;
-  --quiet: #5f707b;
+  --quiet: #5a6a75;
   --rule: #d5dfe4;
+  --tick: #9fb0ba;
   --band: #cfdfe7;
   --today: #3a3f9e;
   --avg: #8c9ca6;
-  --good: #23796a;
-  --care: #a8661a;
+  --good: #1f6f60;
+  --care: #9a5a12;
   --font: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
   color-scheme: light;
 }
@@ -32,6 +33,7 @@ export const MORNING_PAGE = `<!doctype html>
     --ink: #dde6eb;
     --quiet: #93a3ad;
     --rule: #26333c;
+    --tick: #4f626e;
     --band: #22384a;
     --today: #a3a8ff;
     --avg: #6f818c;
@@ -43,92 +45,94 @@ export const MORNING_PAGE = `<!doctype html>
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--mist); color: var(--ink); font-family: var(--font);
-  font-size: 15px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+  font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased;
   padding-top: max(20px, env(safe-area-inset-top));
-  padding-bottom: max(32px, env(safe-area-inset-bottom));
+  padding-bottom: max(28px, env(safe-area-inset-bottom));
   padding-left: max(16px, env(safe-area-inset-left));
   padding-right: max(16px, env(safe-area-inset-right));
 }
-main { max-width: 720px; margin: 0 auto; display: grid; gap: 28px; }
-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; }
-h1 { font-size: 1.35rem; font-weight: 500; margin: 0; letter-spacing: 0.02em; }
-.meta { color: var(--quiet); font-size: 13px; }
-.meta.error { color: var(--care); }
-
-.today { background: var(--paper); border-radius: 14px; padding: 4px 20px; }
-.metric { display: grid; gap: 10px; padding: 18px 0 20px; border-top: 1px solid var(--rule); }
+main { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; }
+h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
+.aside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; color: var(--quiet); }
+.aside.error { color: var(--care); }
+.legend { display: none; align-items: center; gap: 6px; }
+.legend i { display: inline-block; }
+.sheet { background: var(--paper); border-radius: 14px; padding: 0 16px; }
+.metric { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 8px 14px; align-items: center; padding: 16px 0; border-top: 1px solid var(--rule); }
 .metric:first-child { border-top: 0; }
-.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.name { font-size: 14px; color: var(--quiet); }
-.value { font-size: 2.6rem; font-weight: 300; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.value small { font-size: 0.95rem; font-weight: 400; color: var(--quiet); margin-left: 4px; letter-spacing: 0; }
-.note { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
-.verdict { font-weight: 500; }
+.head { display: grid; gap: 2px; }
+.name { font-size: 13px; color: var(--quiet); }
+.value { font-size: 2.1rem; font-weight: 300; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.value small { font-size: 0.85rem; font-weight: 400; color: var(--quiet); margin-left: 4px; }
+.verdict { font-size: 13px; font-weight: 500; }
 .verdict.good { color: var(--good); } .verdict.care { color: var(--care); } .verdict.none { color: var(--quiet); }
+.spark { height: 56px; }
+.scale { grid-column: 1 / -1; display: grid; gap: 2px; }
+.ruler { position: relative; height: 26px; }
+.ruler .track { position: absolute; left: 0; right: 0; top: 12px; height: 2px; background: var(--rule); }
+.ruler .inner { position: absolute; top: 0; bottom: 0; left: 9px; right: 9px; }
+.ruler .band { position: absolute; top: 6px; height: 14px; border-radius: 7px; background: var(--band); }
+.ruler .dot { position: absolute; top: 4px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--today); box-shadow: 0 0 0 3px var(--paper); }
+.ticks { position: relative; height: 22px; margin: 0 9px; font-size: 11px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.ticks span { position: absolute; top: 0; }
+.ticks .line { width: 1px; height: 5px; background: var(--tick); }
+.ticks .label { top: 6px; transform: translateX(-50%); white-space: nowrap; }
+.week { grid-column: 1 / -1; font-size: 12px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 
-/* 物差し: 帯がいつもの幅、縦線が 28 日の平均、小さな三角が 7 日平均、丸が今朝 */
-.ruler { position: relative; height: 30px; }
-.ruler .track { position: absolute; left: 0; right: 0; top: 14px; height: 2px; background: var(--rule); border-radius: 1px; }
-.ruler .band { position: absolute; top: 8px; height: 14px; background: var(--band); border-radius: 7px; }
-.ruler .mean { position: absolute; top: 5px; width: 2px; height: 20px; margin-left: -1px; background: var(--avg); }
-.ruler .week { position: absolute; top: 25px; width: 0; height: 0; margin-left: -5px;
-  border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 6px solid var(--avg); }
-.ruler .dot { position: absolute; top: 6px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%;
-  background: var(--today); box-shadow: 0 0 0 3px var(--paper); }
-
-.trend h2 { font-size: 0.95rem; font-weight: 500; margin: 0 0 4px; }
-.trend p { margin: 0 0 12px; font-size: 13px; color: var(--quiet); }
-.legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
-.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; }
-.charts { display: grid; gap: 4px; }
-.chart-title { font-size: 13px; color: var(--quiet); margin: 10px 0 0; }
-.chart-box { height: 150px; }
+@media (min-width: 760px) {
+  body { padding-left: max(32px, env(safe-area-inset-left)); padding-right: max(32px, env(safe-area-inset-right)); }
+  .legend { display: inline-flex; }
+  .sheet { padding: 0 28px; }
+  .metric { grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 40px; padding: 22px 0; }
+  .head { grid-column: 1; grid-row: 1; grid-template-columns: 1fr auto; align-items: baseline; }
+  .head .verdict { display: none; }
+  .value { font-size: 2.5rem; grid-row: 1 / 3; grid-column: 2; }
+  .scale { grid-column: 1; grid-row: 2; }
+  .week { grid-column: 1; grid-row: 3; display: flex; gap: 12px; }
+  .week .verdict { display: inline; }
+  .spark { grid-column: 2; grid-row: 1 / 4; height: 150px; }
+}
+@media (max-width: 759px) { .week .verdict { display: none; } }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1 id="title">今朝の体調</h1>
-    <span class="meta" id="meta">読み込み中</span>
+    <div class="aside" id="aside">
+      <span class="legend"><i style="width:10px;height:10px;border-radius:50%;background:var(--today)"></i>今朝</span>
+      <span class="legend"><i style="width:14px;height:8px;border-radius:4px;background:var(--band)"></i>28日 ±1σ</span>
+      <span class="legend"><i style="width:14px;height:2px;background:var(--avg)"></i>7日平均</span>
+      <span id="meta">読み込み中</span>
+    </div>
   </header>
-  <section class="today" id="today" aria-label="今朝の値"></section>
-  <section class="trend">
-    <h2>90 日の流れ</h2>
-    <p>
-      <span class="legend"><i style="background:var(--today)"></i>その日の値</span>
-      <span class="legend"><i style="background:var(--avg)"></i>7 日平均</span>
-      <span class="legend"><i style="background:var(--band);height:8px"></i>いつもの幅</span>
-    </p>
-    <div class="charts" id="charts"></div>
-  </section>
+  <section class="sheet" id="sheet" aria-label="今朝の値"></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" integrity="sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfoAmONbzkgYPzR" crossorigin="anonymous"></script>
 <script>
-const hm = (v) => Math.floor(v / 3600) + ":" + String(Math.round((v % 3600) / 60)).padStart(2, "0");
+// scale: 表示の単位へ直す。steps: 目盛りの刻みの候補（表示の単位で）
 const METRICS = [
-  { key: "hrv", label: "HRV", unit: "ms", good: "high", fmt: (v) => v.toFixed(0) },
-  { key: "resting_hr", label: "安静時心拍", unit: "bpm", good: "low", fmt: (v) => v.toFixed(0) },
-  { key: "sleep_secs", label: "睡眠時間", unit: "", good: "high", fmt: hm, axisStep: 7200 },
+  { key: "hrv", label: "HRV", unit: "ms", good: "high", scale: (v) => v, digits: 0, steps: [2, 5, 10, 20], words: ["低め", "高め"] },
+  { key: "resting_hr", label: "安静時心拍", unit: "bpm", good: "low", scale: (v) => v, digits: 0, steps: [1, 2, 5, 10], words: ["低め", "高め"] },
+  { key: "sleep_secs", label: "睡眠時間", unit: "h", good: "high", scale: (v) => v / 3600, digits: 1, steps: [0.5, 1, 2], words: ["短め", "長め"] },
 ];
+const WIDE = window.matchMedia("(min-width: 760px)");
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const num = (v) => (typeof v === "number" ? v : null);
 
 function stats(m, row) {
-  return {
-    v: num(row?.[m.key]),
-    mean: num(row?.[m.key + "_avg28"]),
-    sd: num(row?.[m.key + "_sd28"]),
-    week: num(row?.[m.key + "_avg7"]),
-  };
+  const f = (k) => (typeof row?.[k] === "number" ? m.scale(row[k]) : null);
+  return { v: f(m.key), mean: f(m.key + "_avg28"), sd: typeof row?.[m.key + "_sd28"] === "number" ? m.scale(row[m.key + "_sd28"]) : null, week: f(m.key + "_avg7") };
 }
+const fmt = (m, v) => v.toFixed(m.digits);
 
 function verdict(m, s) {
-  if (s.v === null) return { cls: "none", text: "まだ届いていない" };
-  if (s.mean === null || s.sd === null) return { cls: "none", text: "比べる記録が足りない" };
+  if (s.v === null) return { cls: "none", text: "未着" };
+  if (s.mean === null || s.sd === null) return { cls: "none", text: "" };
   const low = s.v < s.mean - s.sd, high = s.v > s.mean + s.sd;
-  if (!low && !high) return { cls: "good", text: "いつもの幅" };
+  if (!low && !high) return { cls: "good", text: "ふつう" };
   const better = (high && m.good === "high") || (low && m.good === "low");
-  return { cls: better ? "good" : "care", text: high ? "いつもより高い" : "いつもより低い" };
+  return { cls: better ? "good" : "care", text: high ? m.words[1] : m.words[0] };
 }
 
 function el(tag, cls, text) {
@@ -138,90 +142,106 @@ function el(tag, cls, text) {
   return n;
 }
 
-function ruler(s) {
-  const r = el("div", "ruler");
-  r.append(el("div", "track"));
-  if (s.mean === null || s.sd === null) return r;
-  const lo = s.mean - s.sd, hi = s.mean + s.sd;
-  const pts = [lo, hi, s.v, s.week].filter((x) => x !== null);
-  const pad = (hi - lo) * 0.6;
-  const min = Math.min(...pts) - pad, max = Math.max(...pts) + pad;
-  const at = (x) => ((x - min) / (max - min)) * 100 + "%";
-  const band = el("div", "band");
-  band.style.left = at(lo);
-  band.style.width = ((hi - lo) / (max - min)) * 100 + "%";
-  const mean = el("div", "mean"); mean.style.left = at(s.mean);
-  r.append(band, mean);
-  if (s.week !== null) { const w = el("div", "week"); w.style.left = at(s.week); r.append(w); }
-  if (s.v !== null) { const d = el("div", "dot"); d.style.left = at(s.v); r.append(d); }
-  return r;
+// 帯・今朝・7 日平均が収まる範囲を、5〜8 本の目盛りで切りのよい値に広げる
+function axis(m, s) {
+  const pts = [s.v, s.week, s.mean === null || s.sd === null ? null : s.mean - s.sd, s.mean === null || s.sd === null ? null : s.mean + s.sd].filter((x) => x !== null);
+  if (pts.length === 0) return null;
+  let lo = Math.min(...pts), hi = Math.max(...pts);
+  const pad = Math.max((hi - lo) * 0.15, m.steps[0]);
+  lo -= pad; hi += pad;
+  const step = m.steps.find((st) => (hi - lo) / st <= 6) ?? m.steps[m.steps.length - 1];
+  const min = Math.floor(lo / step) * step, max = Math.ceil(hi / step) * step;
+  return { min, max, step };
+}
+
+function scale(m, s) {
+  const wrap = el("div", "scale");
+  const ruler = el("div", "ruler");
+  ruler.append(el("div", "track"));
+  const inner = el("div", "inner");
+  ruler.append(inner);
+  const ticks = el("div", "ticks");
+  wrap.append(ruler, ticks);
+  const ax = axis(m, s);
+  if (!ax) return wrap;
+  const at = (v) => ((v - ax.min) / (ax.max - ax.min)) * 100 + "%";
+  if (s.mean !== null && s.sd !== null) {
+    const band = el("div", "band");
+    band.style.left = at(s.mean - s.sd);
+    band.style.width = ((2 * s.sd) / (ax.max - ax.min)) * 100 + "%";
+    inner.append(band);
+  }
+  if (s.v !== null) { const d = el("div", "dot"); d.style.left = at(s.v); inner.append(d); }
+  const n = Math.round((ax.max - ax.min) / ax.step);
+  for (let i = 0; i <= n; i++) {
+    const v = ax.min + i * ax.step;
+    const line = el("span", "line"); line.style.left = at(v);
+    const label = el("span", "label", (Number.isInteger(v) ? String(v) : v.toFixed(1)) + (i === 0 ? " " + m.unit : ""));
+    label.style.left = at(v);
+    ticks.append(line, label);
+  }
+  return wrap;
 }
 
 function metricRow(m, row) {
   const s = stats(m, row), vd = verdict(m, s);
-  const wrap = el("div", "metric");
+  const wrap = el("article", "metric");
   const head = el("div", "head");
-  const value = el("span", "value", s.v === null ? "—" : m.fmt(s.v));
-  if (m.unit && s.v !== null) value.append(el("small", "", m.unit));
-  head.append(el("span", "name", m.label), value);
-  const note = el("div", "note");
-  note.append(el("span", "verdict " + vd.cls, vd.text));
-  if (s.mean !== null && s.sd !== null) note.append(el("span", "", "いつもの幅 " + m.fmt(s.mean - s.sd) + "〜" + m.fmt(s.mean + s.sd)));
-  if (s.week !== null) note.append(el("span", "", "7 日平均 " + m.fmt(s.week)));
-  wrap.append(head, ruler(s), note);
-  return wrap;
+  const value = el("span", "value", s.v === null ? "—" : fmt(m, s.v));
+  if (s.v !== null) value.append(el("small", "", m.unit));
+  head.append(el("span", "name", m.label), value, el("span", "verdict " + vd.cls, vd.text));
+  const spark = el("div", "spark");
+  const week = el("div", "week");
+  week.append(el("span", "verdict " + vd.cls, vd.text), el("span", "", s.week === null ? "" : "7日 " + fmt(m, s.week) + " " + m.unit));
+  wrap.append(head, spark, scale(m, s), week);
+  return { wrap, spark };
 }
 
-function chart(m, rows) {
-  const box = el("div", "chart-box");
-  document.getElementById("charts").append(el("h3", "chart-title", m.label), box);
-  const lower = rows.map((r) => { const s = stats(m, r); return s.mean !== null && s.sd !== null ? s.mean - s.sd : null; });
-  const width = rows.map((r) => { const s = stats(m, r); return s.sd !== null && s.mean !== null ? 2 * s.sd : null; });
-  const quiet = css("--quiet"), rule = css("--rule");
-  const c = echarts.init(box);
+function drawChart(chart, m, allRows) {
+  const wide = WIDE.matches;
+  const rows = allRows.slice(wide ? -90 : -30);
+  const series = rows.map((r) => stats(m, r));
   const last = rows.length - 1;
-  c.setOption({
+  const quiet = css("--quiet"), rule = css("--rule");
+  chart.setOption({
     animation: false,
     textStyle: { fontFamily: css("--font") },
-    grid: { left: 40, right: 8, top: 8, bottom: 22 },
-    tooltip: {
+    grid: wide ? { left: 40, right: 8, top: 8, bottom: 22 } : { left: 0, right: 6, top: 6, bottom: 6 },
+    tooltip: wide ? {
       trigger: "axis",
       backgroundColor: css("--paper"), borderColor: rule, textStyle: { color: css("--ink"), fontSize: 12 },
       formatter: (items) => {
-        const r = rows[items[0].dataIndex], s = stats(m, r);
-        return r.date + "<br>" + m.label + " " + (s.v === null ? "—" : m.fmt(s.v)) + "<br>7 日平均 " + (s.week === null ? "—" : m.fmt(s.week));
+        const r = rows[items[0].dataIndex], s = series[items[0].dataIndex];
+        return r.date + "<br>" + m.label + " " + (s.v === null ? "—" : fmt(m, s.v) + " " + m.unit) + "<br>7日 " + (s.week === null ? "—" : fmt(m, s.week) + " " + m.unit);
       },
-    },
+    } : { show: false },
     xAxis: {
-      type: "category", data: rows.map((r) => r.date), boundaryGap: false,
+      type: "category", data: rows.map((r) => r.date), boundaryGap: false, show: wide,
       axisLabel: { color: quiet, fontSize: 11, interval: Math.max(0, Math.ceil(rows.length / 5) - 1), formatter: (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8)) },
       axisLine: { lineStyle: { color: rule } }, axisTick: { show: false },
     },
     yAxis: {
-      type: "value", scale: true, splitNumber: 3,
-      interval: m.axisStep, min: m.axisStep ? (v) => Math.floor(v.min / m.axisStep) * m.axisStep : undefined,
-      max: m.axisStep ? (v) => Math.ceil(v.max / m.axisStep) * m.axisStep : undefined,
-      axisLabel: { color: quiet, fontSize: 11, formatter: (v) => m.fmt(v) },
+      type: "value", scale: true, show: wide, splitNumber: 3,
+      axisLabel: { color: quiet, fontSize: 11, formatter: (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)) },
       splitLine: { lineStyle: { color: rule } },
     },
     series: [
-      { type: "line", data: lower, stack: "band", symbol: "none", lineStyle: { opacity: 0 }, silent: true },
-      { type: "line", data: width, stack: "band", symbol: "none", lineStyle: { opacity: 0 }, areaStyle: { color: css("--band"), opacity: 1 }, silent: true },
-      { type: "line", data: rows.map((r) => stats(m, r).week), symbol: "none", lineStyle: { color: css("--avg"), width: 1.5 } },
+      { type: "line", data: series.map((s) => (s.mean === null || s.sd === null ? null : s.mean - s.sd)), stack: "band", symbol: "none", lineStyle: { opacity: 0 }, silent: true },
+      { type: "line", data: series.map((s) => (s.mean === null || s.sd === null ? null : 2 * s.sd)), stack: "band", symbol: "none", lineStyle: { opacity: 0 }, areaStyle: { color: css("--band"), opacity: 1 }, silent: true },
+      { type: "line", data: series.map((s) => s.week), symbol: "none", lineStyle: { color: css("--avg"), width: 1.5 }, silent: !wide },
       {
-        type: "line", data: rows.map((r) => stats(m, r).v), symbol: "circle",
-        symbolSize: (_v, p) => (p.dataIndex === last ? 8 : 0), showAllSymbol: true,
-        lineStyle: { color: css("--today"), width: 1.5 }, itemStyle: { color: css("--today") },
+        type: "line", data: series.map((s) => s.v), symbol: "circle", showAllSymbol: true,
+        symbolSize: (_v, p) => (p.dataIndex === last ? 7 : 0),
+        lineStyle: { color: css("--today"), width: 1.5 }, itemStyle: { color: css("--today") }, silent: !wide,
       },
     ],
-  });
-  addEventListener("resize", () => c.resize());
+  }, true);
+  chart.resize();
 }
 
 function dayTitle(date) {
   const d = new Date(date + "T00:00:00Z");
-  const w = "日月火水木金土"[d.getUTCDay()];
-  return (d.getUTCMonth() + 1) + "月" + d.getUTCDate() + "日（" + w + "）の朝";
+  return (d.getUTCMonth() + 1) + "月" + d.getUTCDate() + "日（" + "日月火水木金土"[d.getUTCDay()] + "）の朝";
 }
 
 (async () => {
@@ -235,13 +255,21 @@ function dayTitle(date) {
       ? "更新 " + new Date(data.copied_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
       : "";
     const todays = data.rows.find((r) => r.date === data.today);
-    const today = document.getElementById("today");
-    for (const m of METRICS) today.append(metricRow(m, todays));
+    const sheet = document.getElementById("sheet");
+    const sparks = METRICS.map((m) => {
+      const { wrap, spark } = metricRow(m, todays);
+      sheet.append(wrap);
+      return { m, spark };
+    });
     if (typeof echarts === "undefined") throw new Error("グラフの部品を読めなかった。再読み込みする");
-    for (const m of METRICS) chart(m, data.rows);
+    const charts = sparks.map(({ m, spark }) => ({ m, chart: echarts.init(spark) }));
+    const draw = () => charts.forEach(({ m, chart }) => drawChart(chart, m, data.rows));
+    draw();
+    WIDE.addEventListener("change", draw);
+    addEventListener("resize", () => charts.forEach(({ chart }) => chart.resize()));
   } catch (e) {
     meta.textContent = e.message;
-    meta.className = "meta error";
+    document.getElementById("aside").classList.add("error");
   }
 })();
 </script>
