@@ -22,8 +22,8 @@
 		"GATUS_URL": "https://status.chanu.co",
 		"GATUS_ENDPOINT_KEY": "chabashira_intervals",
 		"ACCESS_TEAM_DOMAIN": "chanuco.cloudflareaccess.com",
-		// chabatake の output lifelog_access_aud。空のあいだは Worker が全部を断る
-		"ACCESS_AUD": ""
+		// chabatake の output lifelog_access_aud
+		"ACCESS_AUD": "d3fe8b8c97635a0a62a72994163bf14c46caf3c6a399754ab91a004cef8baac4"
 	},
 	"d1_databases": [
 		{
