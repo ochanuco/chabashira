@@ -250,14 +250,17 @@ function dayTitle(date) {
     const res = await fetch("/api/morning?days=90", { cache: "no-store" });
     if (!res.ok) throw new Error("データを読めなかった（" + res.status + "）。再読み込みする");
     const data = await res.json();
-    document.getElementById("title").textContent = dayTitle(data.today);
-    meta.textContent = data.copied_at
+    // 今朝の分が届く前（0 時から見回りでそろうまで）は、最後に届いた朝を、その日付で出す
+    const todays = data.rows.find((r) => r.date === data.today);
+    const shown = todays ?? data.rows[data.rows.length - 1];
+    document.getElementById("title").textContent = dayTitle(shown?.date ?? data.today);
+    const updated = data.copied_at
       ? "更新 " + new Date(data.copied_at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
       : "";
-    const todays = data.rows.find((r) => r.date === data.today);
+    meta.textContent = (todays ? "" : "今朝の分はまだ　") + updated;
     const sheet = document.getElementById("sheet");
     const sparks = METRICS.map((m) => {
-      const { wrap, spark } = metricRow(m, todays);
+      const { wrap, spark } = metricRow(m, shown);
       sheet.append(wrap);
       return { m, spark };
     });
