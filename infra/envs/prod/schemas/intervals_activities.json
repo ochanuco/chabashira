@@ -1,0 +1,7 @@
+[
+  {"name": "activity_id", "type": "STRING", "mode": "REQUIRED", "description": "intervals.icu の activity の id"},
+  {"name": "start_date", "type": "TIMESTAMP", "mode": "NULLABLE", "description": "activity の start_date（UTC）"},
+  {"name": "item", "type": "JSON", "mode": "REQUIRED", "description": "activities の API が返した 1 件をそのまま"},
+  {"name": "fetched_at", "type": "TIMESTAMP", "mode": "REQUIRED"},
+  {"name": "run_id", "type": "STRING", "mode": "REQUIRED"}
+]

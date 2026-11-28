@@ -1,0 +1,6 @@
+[
+  {"name": "date", "type": "DATE", "mode": "REQUIRED", "description": "wellness の id（その日の日付）"},
+  {"name": "item", "type": "JSON", "mode": "REQUIRED", "description": "wellness の API が返した 1 日分をそのまま"},
+  {"name": "fetched_at", "type": "TIMESTAMP", "mode": "REQUIRED"},
+  {"name": "run_id", "type": "STRING", "mode": "REQUIRED"}
+]
