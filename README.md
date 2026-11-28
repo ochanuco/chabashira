@@ -5,6 +5,7 @@
 | 出どころ | 取り方 | raw |
 |---|---|---|
 | Home Assistant | HA の Google Pub/Sub 連携 → BigQuery サブスクリプション | `chanoma_raw.events` |
+| intervals.icu | Cloudflare Worker が毎日 API を読み、insertAll で書く | `intervals_raw.activities`、`intervals_raw.wellness` |
 
 ## 構成
 
