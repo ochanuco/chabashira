@@ -1,0 +1,21 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "chabashira-intervals",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-10-01",
+	// cron だけで動くので、HTTP の入口は作らない
+	"workers_dev": false,
+	"preview_urls": false,
+	// 毎日 12 時（JST）。朝にスマホが Garmin を同期した後の睡眠と HRV を、その日のうちに取る
+	"triggers": {
+		"crons": ["0 3 * * *"]
+	},
+	"vars": {
+		"GCP_PROJECT_ID": "chanuco",
+		"GATUS_URL": "https://status.chanu.co",
+		"GATUS_ENDPOINT_KEY": "chabashira_intervals"
+	},
+	"observability": {
+		"enabled": true
+	}
+}
