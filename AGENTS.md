@@ -21,6 +21,8 @@
 - プロジェクト `chanuco`、API、SA（`chanoma-pubsub`、`chabashira-ingest` とその鍵）、Home Assistant の設定、1Password の item `gh-deploy/chabashira` は ochanuco/chabatake が持つ。ここでは作らない
 - トピック・dataset・表・その権限、Pub/Sub のサブスクリプションは `infra/envs/prod` が持つ
 - 取りにいく出どころの Worker は `workers/<出どころ>/` に置く。Gatus の external endpoint、その Access の service token、Environment `production` は ochanuco/chabatake が持つ
+- mart の SQL は、それを流す Worker の `src/sql/` に置く。stg の view は `infra/envs/prod/sql/` に置き tofu が持つ
+- `lifelog.chanu.co` の Access は ochanuco/chabatake が持つ。Worker も Access の JWT を確かめ、`ACCESS_AUD` が空なら何も返さない。D1・カスタムドメインは wrangler が持つ
 
 ## 確かめ方
 
