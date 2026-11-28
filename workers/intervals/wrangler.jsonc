@@ -29,7 +29,7 @@
 		{
 			"binding": "DB",
 			"database_name": "chabashira-lifelog",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "69b34455-fcb7-4542-a041-b4e5646e9b12",
 			"migrations_dir": "migrations"
 		}
 	],
