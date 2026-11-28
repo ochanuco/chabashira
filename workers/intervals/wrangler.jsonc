@@ -3,18 +3,36 @@
 	"name": "chabashira-intervals",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-10-01",
-	// cron だけで動くので、HTTP の入口は作らない
+	// 入口は lifelog.chanu.co だけ。Access（ochanuco/chabatake）の手前の URL は作らない
 	"workers_dev": false,
 	"preview_urls": false,
-	// 毎日 12 時（JST）。朝にスマホが Garmin を同期した後の睡眠と HRV を、その日のうちに取る
+	"routes": [
+		{
+			"pattern": "lifelog.chanu.co",
+			"custom_domain": true
+		}
+	],
 	"triggers": {
-		"crons": ["0 3 * * *"]
+		// 5:00〜10:50 JST の 10 分ごとに今朝の wellness がそろったかを見る。12 時（JST）に直近 14 日を取り直す
+		"crons": ["*/10 20-23,0-1 * * *", "0 3 * * *"]
 	},
 	"vars": {
 		"GCP_PROJECT_ID": "chanuco",
+		"BQ_LOCATION": "asia-northeast1",
 		"GATUS_URL": "https://status.chanu.co",
-		"GATUS_ENDPOINT_KEY": "chabashira_intervals"
+		"GATUS_ENDPOINT_KEY": "chabashira_intervals",
+		"ACCESS_TEAM_DOMAIN": "chanuco.cloudflareaccess.com",
+		// chabatake の output lifelog_access_aud。空のあいだは Worker が全部を断る
+		"ACCESS_AUD": ""
 	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "chabashira-lifelog",
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations"
+		}
+	],
 	"observability": {
 		"enabled": true
 	}

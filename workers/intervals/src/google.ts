@@ -4,7 +4,8 @@ type ServiceAccountKey = {
 	token_uri?: string;
 };
 
-const SCOPE = "https://www.googleapis.com/auth/bigquery.insertdata";
+// insertAll に加えて mart を作るクエリを流すので bigquery を取る。読み書きできる表は IAM で絞っている
+const SCOPE = "https://www.googleapis.com/auth/bigquery";
 const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
 
 function base64url(input: ArrayBuffer | string): string {

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Bindings, run, windowRange } from "../src/index.ts";
+import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose";
+import { type Bindings, handleFetch, jstHour, MORNING_READY, pollMorning, run, scheduled, windowRange } from "../src/index.ts";
+import { FakeD1 } from "./fake-d1.ts";
 
 async function testServiceAccountKey(): Promise<string> {
 	const pair = (await crypto.subtle.generateKey(
@@ -14,9 +16,13 @@ async function testServiceAccountKey(): Promise<string> {
 	});
 }
 
-async function makeEnv(): Promise<Bindings> {
+async function makeEnv(): Promise<Bindings & { DB: D1Database }> {
 	return {
 		GCP_PROJECT_ID: "example-project",
+		BQ_LOCATION: "example-location",
+		ACCESS_TEAM_DOMAIN: "example.cloudflareaccess.com",
+		ACCESS_AUD: "example-aud",
+		DB: new FakeD1() as unknown as D1Database,
 		GATUS_URL: "https://status.example",
 		GATUS_ENDPOINT_KEY: "chabashira_intervals",
 		INTERVALS_API_KEY: "intervals-key",
@@ -30,7 +36,9 @@ async function makeEnv(): Promise<Bindings> {
 type Call = { url: string; init?: RequestInit };
 type InsertBody = { rows: { insertId: string; json: Record<string, unknown> }[] };
 
-function mockFetch(handlers: { activities?: Response; wellness?: Response }) {
+type Handlers = { activities?: Response; wellness?: Response; martRows?: object[]; queryFails?: boolean };
+
+function mockFetch(handlers: Handlers) {
 	const calls: Call[] = [];
 	vi.stubGlobal(
 		"fetch",
@@ -45,11 +53,25 @@ function mockFetch(handlers: { activities?: Response; wellness?: Response }) {
 			}
 			if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "google-token" });
 			if (url.includes("/insertAll")) return Response.json({ kind: "bigquery#tableDataInsertAllResponse" });
+			if (url.endsWith("/queries")) {
+				if (handlers.queryFails) return new Response("denied", { status: 403 });
+				const { query } = JSON.parse(String(init?.body)) as { query: string };
+				if (query.includes("CREATE OR REPLACE TABLE")) return Response.json({ jobComplete: true, jobReference: { jobId: "j1" } });
+				return Response.json({
+					jobComplete: true,
+					jobReference: { jobId: "j2" },
+					rows: (handlers.martRows ?? []).map((r) => ({ f: [{ v: JSON.stringify(r) }] })),
+				});
+			}
 			if (url.startsWith("https://status.example/")) return new Response("", { status: 200 });
 			throw new Error(`unexpected fetch ${url}`);
 		}),
 	);
 	return calls;
+}
+
+function queries(calls: Call[]): string[] {
+	return calls.filter((c) => c.url.endsWith("/queries")).map((c) => (JSON.parse(String(c.init?.body)) as { query: string }).query);
 }
 
 function inserted(calls: Call[], table: string): InsertBody["rows"] {
@@ -99,6 +121,26 @@ describe("run", () => {
 		expect(gatus?.url).toContain("/api/v1/endpoints/chabashira_intervals/external?success=true");
 	});
 
+	it("取り直しの後に mart を作り直し、D1 にまるごと写す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.morning.set("2020-01-01", "{}");
+		mockFetch({ martRows: [{ date: "2026-01-09", hrv: 1 }, { date: "2026-01-10", hrv: 2 }] });
+		await run(env, NOW);
+
+		expect([...db.morning.keys()]).toEqual(["2026-01-09", "2026-01-10"]);
+		expect(db.state.get("copied_at")).toBe(NOW.toISOString());
+		expect(db.batches).toBe(1);
+	});
+
+	it("mart を作れなかったら、Gatus に失敗を送る", async () => {
+		const calls = mockFetch({ queryFails: true });
+		await run(await makeEnv(), NOW);
+		const gatus = calls.find((c) => c.url.startsWith("https://status.example/"));
+		expect(gatus?.url).toContain("success=false");
+		expect(decodeURIComponent(String(gatus?.url))).toContain("mart:");
+	});
+
 	it("中身の無い start_date は null にする", async () => {
 		const calls = mockFetch({ activities: Response.json([{ id: 123 }]) });
 		await run(await makeEnv(), NOW);
@@ -118,5 +160,118 @@ describe("run", () => {
 		expect(String(runRow?.json.error)).toContain("429");
 		const gatus = calls.find((c) => c.url.startsWith("https://status.example/"));
 		expect(gatus?.url).toContain("success=false");
+	});
+});
+
+// 2026-01-10 07:00 JST
+const MORNING = new Date("2026-01-09T22:00:00Z");
+const complete = { id: "2026-01-10", hrv: 1, restingHR: 2, sleepSecs: 3 };
+
+describe("pollMorning", () => {
+	it("3 つの値がそろうまでは何も書かない", async () => {
+		const env = await makeEnv();
+		const calls = mockFetch({ wellness: Response.json([{ id: "2026-01-10", hrv: 1, restingHR: 2, sleepSecs: null }]) });
+		expect(await pollMorning(env, MORNING)).toBe("waiting");
+		expect(calls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2026-01-10&newest=2026-01-10");
+		expect(calls.filter((c) => c.url.includes("bigquery"))).toEqual([]);
+		expect((env.DB as unknown as FakeD1).state.has(MORNING_READY)).toBe(false);
+	});
+
+	it("そろったら今日の分を raw に書き、mart を写し、済んだ印を付ける", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		const calls = mockFetch({ wellness: Response.json([complete]), martRows: [{ date: "2026-01-10" }] });
+		expect(await pollMorning(env, MORNING)).toBe("ready");
+
+		expect(calls.filter((c) => c.url.startsWith("https://intervals.icu/"))).toHaveLength(1);
+		expect(inserted(calls, "intervals_raw/tables/wellness").map((r) => r.json.date)).toEqual(["2026-01-10"]);
+		expect(inserted(calls, "intervals_raw/tables/activities")).toEqual([]);
+		expect(inserted(calls, "intervals_ops/tables/runs")[0]?.json).toMatchObject({ status: "ok", wellness: 1, oldest: "2026-01-10" });
+		expect(queries(calls)[0]).toContain("CREATE OR REPLACE TABLE lifelog_mart.morning");
+		expect([...db.morning.keys()]).toEqual(["2026-01-10"]);
+		expect(db.state.get(MORNING_READY)).toBe("2026-01-10");
+		expect(calls.some((c) => c.url.startsWith("https://status.example/"))).toBe(false);
+	});
+
+	it("済んだ日は intervals.icu を読まない", async () => {
+		const env = await makeEnv();
+		(env.DB as unknown as FakeD1).state.set(MORNING_READY, "2026-01-10");
+		const calls = mockFetch({});
+		expect(await pollMorning(env, MORNING)).toBe("already");
+		expect(calls).toEqual([]);
+	});
+
+	it("mart を写せなかったら済んだ印を付けず、次の回がやり直す", async () => {
+		const env = await makeEnv();
+		mockFetch({ wellness: Response.json([complete]), queryFails: true });
+		await expect(pollMorning(env, MORNING)).rejects.toThrow();
+		expect((env.DB as unknown as FakeD1).state.has(MORNING_READY)).toBe(false);
+	});
+});
+
+describe("scheduled", () => {
+	it("JST の時は UTC の 0 時をまたいで数える", () => {
+		expect(jstHour(Date.parse("2026-01-09T20:00:00Z"))).toBe(5);
+		expect(jstHour(Date.parse("2026-01-10T01:50:00Z"))).toBe(10);
+		expect(jstHour(Date.parse("2026-01-10T03:00:00Z"))).toBe(12);
+	});
+
+	it("朝は今日の wellness だけを見て、12 時は 14 日を取り直す", async () => {
+		const morningCalls = mockFetch({});
+		await scheduled(Date.parse("2026-01-10T01:50:00Z"), await makeEnv());
+		expect(morningCalls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2026-01-10&newest=2026-01-10");
+		vi.unstubAllGlobals();
+
+		const noonCalls = mockFetch({});
+		await scheduled(Date.parse("2026-01-10T03:00:00Z"), await makeEnv());
+		expect(noonCalls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2025-12-28&newest=2026-01-10");
+	});
+});
+
+describe("handleFetch", () => {
+	async function signer(aud = "example-aud") {
+		const { publicKey, privateKey } = await generateKeyPair("RS256");
+		const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), alg: "RS256" }] });
+		const token = await new SignJWT({ email: "owner@example.com" })
+			.setProtectedHeader({ alg: "RS256" })
+			.setIssuer("https://example.cloudflareaccess.com")
+			.setAudience(aud)
+			.setIssuedAt()
+			.setExpirationTime("5m")
+			.sign(privateKey);
+		return { keys, token };
+	}
+	const get = (path: string, token?: string) =>
+		new Request(`https://lifelog.example${path}`, token ? { headers: { "Cf-Access-Jwt-Assertion": token } } : {});
+
+	it("Access の JWT が無い・違う aud なら断る", async () => {
+		const env = await makeEnv();
+		const { keys, token } = await signer("other-aud");
+		expect((await handleFetch(get("/api/morning"), env, MORNING, keys)).status).toBe(403);
+		expect((await handleFetch(get("/api/morning", token), env, MORNING, keys)).status).toBe(403);
+	});
+
+	it("aud が未設定なら何も通さない", async () => {
+		const env = { ...(await makeEnv()), ACCESS_AUD: "" };
+		const { keys, token } = await signer("");
+		expect((await handleFetch(get("/view/morning", token), env, MORNING, keys)).status).toBe(403);
+	});
+
+	it("/ はページに送り、/api/morning は D1 の写しを今日の日付と返す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.morning.set("2025-01-01", JSON.stringify({ date: "2025-01-01" }));
+		db.morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", hrv: 1 }));
+		const { keys, token } = await signer();
+
+		const root = await handleFetch(get("/", token), env, MORNING, keys);
+		expect(root.status).toBe(302);
+		expect(root.headers.get("Location")).toBe("https://lifelog.example/view/morning");
+
+		const page = await handleFetch(get("/view/morning", token), env, MORNING, keys);
+		expect(page.headers.get("Content-Type")).toContain("text/html");
+
+		const api = await handleFetch(get("/api/morning?days=30", token), env, MORNING, keys);
+		expect(await api.json()).toEqual({ today: "2026-01-10", copied_at: null, rows: [{ date: "2026-01-10", hrv: 1 }] });
 	});
 });

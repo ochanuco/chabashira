@@ -1,10 +1,18 @@
 import { type InsertRow, insertRows } from "./bigquery.ts";
 import { pushGatus } from "./gatus.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
-import { type DateRange, fetchActivities, fetchWellness } from "./intervals.ts";
+import { type DateRange, type Activity, fetchActivities, fetchWellness, type Wellness } from "./intervals.ts";
+import type { JWTVerifyGetKey } from "jose";
+import { type AccessConfig, isAllowed } from "./access.ts";
+import { copyToD1, getState, type MartConfig, rebuildMorningMart, setState } from "./mart.ts";
+import { MORNING_PAGE } from "./page.ts";
 
 export type Bindings = {
 	GCP_PROJECT_ID: string;
+	BQ_LOCATION: string;
+	ACCESS_TEAM_DOMAIN: string;
+	ACCESS_AUD: string;
+	DB: D1Database;
 	GATUS_URL: string;
 	GATUS_ENDPOINT_KEY: string;
 	INTERVALS_API_KEY: string;
@@ -42,12 +50,13 @@ async function insertChunked(token: string, projectId: string, dataset: string, 
 
 export type IngestResult = { activities: number; wellness: number };
 
-export async function ingestRange(creds: Credentials, runId: string, range: DateRange, now: Date): Promise<IngestResult> {
-	const [activities, wellness] = await Promise.all([
-		fetchActivities(creds.intervalsApiKey, range),
-		fetchWellness(creds.intervalsApiKey, range),
-	]);
-
+async function writeRaw(
+	creds: Credentials,
+	runId: string,
+	now: Date,
+	activities: Activity[],
+	wellness: Wellness[],
+): Promise<IngestResult> {
 	const token = await fetchGoogleAccessToken(creds.serviceAccountKey, now);
 	const fetchedAt = now.toISOString();
 	await insertChunked(
@@ -77,6 +86,14 @@ export async function ingestRange(creds: Credentials, runId: string, range: Date
 		})),
 	);
 	return { activities: activities.length, wellness: wellness.length };
+}
+
+export async function ingestRange(creds: Credentials, runId: string, range: DateRange, now: Date): Promise<IngestResult> {
+	const [activities, wellness] = await Promise.all([
+		fetchActivities(creds.intervalsApiKey, range),
+		fetchWellness(creds.intervalsApiKey, range),
+	]);
+	return writeRaw(creds, runId, now, activities, wellness);
 }
 
 export type RunRecord = {
@@ -125,28 +142,141 @@ export async function runRange(creds: Credentials, range: DateRange, now: Date =
 	return record;
 }
 
+function credentials(env: Bindings): Credentials {
+	return { intervalsApiKey: env.INTERVALS_API_KEY, serviceAccountKey: env.GCP_SERVICE_ACCOUNT_KEY, projectId: env.GCP_PROJECT_ID };
+}
+
+function martConfig(env: Bindings): MartConfig {
+	return { serviceAccountKey: env.GCP_SERVICE_ACCOUNT_KEY, projectId: env.GCP_PROJECT_ID, location: env.BQ_LOCATION };
+}
+
+async function refreshMart(env: Bindings, now: Date): Promise<void> {
+	await copyToD1(env.DB, await rebuildMorningMart(martConfig(env), now), now);
+}
+
+// 12 時: 直近 14 日を取り直し、mart を作り直して D1 に写す。結果を Gatus に送る
 export async function run(env: Bindings, now: Date = new Date()): Promise<void> {
-	const creds: Credentials = {
-		intervalsApiKey: env.INTERVALS_API_KEY,
-		serviceAccountKey: env.GCP_SERVICE_ACCOUNT_KEY,
-		projectId: env.GCP_PROJECT_ID,
-	};
-	const record = await runRange(creds, windowRange(now), now);
+	const record = await runRange(credentials(env), windowRange(now), now);
+	let error = record.error;
+	if (error === null) {
+		try {
+			await refreshMart(env, now);
+		} catch (err) {
+			error = `mart: ${err instanceof Error ? err.message : String(err)}`;
+			console.error("mart refresh failed", { runId: record.run_id, error });
+		}
+	}
 	try {
 		await pushGatus(
 			env.GATUS_URL,
 			env.GATUS_ENDPOINT_KEY,
 			env.GATUS_TOKEN,
 			{ clientId: env.CF_ACCESS_CLIENT_ID, clientSecret: env.CF_ACCESS_CLIENT_SECRET },
-			{ success: record.status === "ok", error: record.error ?? undefined, durationMs: Date.now() - now.getTime() },
+			{ success: error === null, error: error ?? undefined, durationMs: Date.now() - now.getTime() },
 		);
 	} catch (err) {
 		console.error("Gatus push failed", { runId: record.run_id, error: String(err) });
 	}
 }
 
+export const MORNING_READY = "morning_ready";
+
+export function isMorningComplete(w: Wellness | undefined): boolean {
+	return w !== undefined && [w.hrv, w.restingHR, w.sleepSecs].every((v) => typeof v === "number");
+}
+
+export type PollResult = "already" | "waiting" | "ready";
+
+// 5〜11 時の 10 分ごと: 今朝の HRV・安静時心拍・睡眠時間がそろったら、その日だけ raw に書き、mart を作り直して D1 に写す。
+// そろうまでは何も書かない。済んだ印は D1 に写した後に付けるので、途中で落ちたら次の回がやり直す
+export async function pollMorning(env: Bindings, now: Date = new Date()): Promise<PollResult> {
+	const today = jstDate(now);
+	if ((await getState(env.DB, MORNING_READY)) === today) return "already";
+
+	const creds = credentials(env);
+	const wellness = await fetchWellness(creds.intervalsApiKey, { oldest: today, newest: today });
+	const todays = wellness.find((w) => w.id === today);
+	if (!isMorningComplete(todays)) return "waiting";
+
+	const runId = crypto.randomUUID();
+	const result = await writeRaw(creds, runId, now, [], [todays as Wellness]);
+	await recordRun(
+		creds,
+		{
+			run_id: runId,
+			started_at: now.toISOString(),
+			finished_at: new Date().toISOString(),
+			status: "ok",
+			oldest: today,
+			newest: today,
+			...result,
+			error: null,
+		},
+		now,
+	);
+	await refreshMart(env, now);
+	await setState(env.DB, MORNING_READY, today).run();
+	return "ready";
+}
+
+export function jstHour(time: number): number {
+	return new Date(time + JST_OFFSET_MS).getUTCHours();
+}
+
+export async function scheduled(scheduledTime: number, env: Bindings): Promise<void> {
+	const now = new Date(scheduledTime);
+	const hour = jstHour(scheduledTime);
+	if (hour >= 5 && hour < 11) {
+		const result = await pollMorning(env, now);
+		console.log("morning poll", { result });
+		return;
+	}
+	await run(env, now);
+}
+
+const API_DAYS_MAX = 400;
+
+export async function handleFetch(
+	request: Request,
+	env: Bindings,
+	now: Date = new Date(),
+	keys?: JWTVerifyGetKey,
+): Promise<Response> {
+	const access: AccessConfig = { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD };
+	if (!(await isAllowed(request, access, keys))) return new Response("forbidden", { status: 403 });
+
+	const url = new URL(request.url);
+	if (request.method !== "GET") return new Response("method not allowed", { status: 405 });
+	if (url.pathname === "/") return Response.redirect(new URL("/view/morning", url).toString(), 302);
+	if (url.pathname === "/view/morning") {
+		return new Response(MORNING_PAGE, {
+			headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+		});
+	}
+	if (url.pathname === "/api/morning") {
+		const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 90, 1), API_DAYS_MAX);
+		const today = jstDate(now);
+		const since = jstDate(now, -(days - 1));
+		const { results } = await env.DB.prepare("SELECT row FROM morning WHERE date >= ? ORDER BY date")
+			.bind(since)
+			.all<{ row: string }>();
+		return Response.json(
+			{
+				today,
+				copied_at: await getState(env.DB, "copied_at"),
+				rows: results.map((r) => JSON.parse(r.row) as unknown),
+			},
+			{ headers: { "Cache-Control": "no-store" } },
+		);
+	}
+	return new Response("not found", { status: 404 });
+}
+
 export default {
-	async scheduled(_controller: ScheduledController, env: Bindings, ctx: ExecutionContext): Promise<void> {
-		ctx.waitUntil(run(env));
+	async scheduled(controller: ScheduledController, env: Bindings): Promise<void> {
+		await scheduled(controller.scheduledTime, env);
+	},
+	async fetch(request: Request, env: Bindings): Promise<Response> {
+		return handleFetch(request, env);
 	},
 } satisfies ExportedHandler<Bindings>;

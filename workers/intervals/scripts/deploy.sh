@@ -2,7 +2,7 @@
 # 使い方: workers/intervals/scripts/deploy.sh production
 # CLOUDFLARE_API_TOKEN と Worker の secret は呼び出し側（deploy workflow の op run）が環境変数で渡す。
 # secret は毎回すべて反映する。argv に載せないよう --secrets-file で渡す。
-# HTTP の入口が無いので、デプロイ後の確認は Gatus の external endpoint chabashira_intervals で見る
+# デプロイ後の確認は、取得は Gatus の external endpoint chabashira_intervals、ページは https://lifelog.chanu.co/view/morning で見る
 set -euo pipefail
 
 if [ "${1:-}" != "production" ]; then
@@ -38,4 +38,5 @@ secrets_file="$secrets_dir/secrets.json"
 # 鍵の JSON は改行を含むので、dotenv ではなく JSON で渡す
 jq -n '$ENV | with_entries(select(.key | IN($ARGS.positional[])))' --args "${secrets[@]}" > "$secrets_file"
 
+pnpm exec wrangler d1 migrations apply chabashira-lifelog --remote
 pnpm exec wrangler deploy --secrets-file "$secrets_file"
