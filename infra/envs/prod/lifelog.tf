@@ -70,3 +70,24 @@ resource "google_bigquery_table_iam_member" "ingest_lifelog_stg_sleep" {
   role       = "roles/bigquery.dataViewer"
   member     = local.ingest_member
 }
+
+resource "google_bigquery_table" "lifelog_stg_activities" {
+  dataset_id          = google_bigquery_dataset.lifelog_stg.dataset_id
+  table_id            = "activities"
+  deletion_protection = false
+
+  view {
+    query          = templatefile("${path.module}/sql/lifelog_stg_activities.sql", { project_id = var.project_id })
+    use_legacy_sql = false
+  }
+
+  depends_on = [google_bigquery_table.intervals_activities]
+}
+
+# view を読むと元の raw も読む。raw の activities は ingest_intervals の dataEditor で読める
+resource "google_bigquery_table_iam_member" "ingest_lifelog_stg_activities" {
+  dataset_id = google_bigquery_table.lifelog_stg_activities.dataset_id
+  table_id   = google_bigquery_table.lifelog_stg_activities.table_id
+  role       = "roles/bigquery.dataViewer"
+  member     = local.ingest_member
+}

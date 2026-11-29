@@ -4,7 +4,8 @@ import { fetchGoogleAccessToken } from "./google.ts";
 import { type DateRange, type Activity, fetchActivities, fetchWellness, type Wellness } from "./intervals.ts";
 import type { JWTVerifyGetKey } from "jose";
 import { type AccessConfig, isAllowed } from "./access.ts";
-import { copyToD1, getState, type MartConfig, rebuildMorningMart, setState } from "./mart.ts";
+import { copyActivitiesToD1, copyToD1, getState, type MartConfig, rebuildActivitiesMart, rebuildMorningMart, setState } from "./mart.ts";
+import { handleMcp } from "./mcp.ts";
 import { morningMessage, postDiscord } from "./notify.ts";
 import { MORNING_PAGE } from "./page.ts";
 
@@ -157,17 +158,29 @@ async function refreshMart(env: Bindings, now: Date): Promise<void> {
 	await copyToD1(env.DB, await rebuildMorningMart(martConfig(env), now), now);
 }
 
+// 運動の mart は朝の見回り（Discord に送る前）では作らない。こちらが落ちても朝の体調は届く
+async function refreshActivities(env: Bindings, now: Date): Promise<void> {
+	await copyActivitiesToD1(env.DB, await rebuildActivitiesMart(martConfig(env), now));
+}
+
 // 12 時: 直近 14 日を取り直し、mart を作り直して D1 に写す。結果を Gatus に送る
 export async function run(env: Bindings, now: Date = new Date()): Promise<void> {
 	const record = await runRange(credentials(env), windowRange(now), now);
 	let error = record.error;
 	if (error === null) {
-		try {
-			await refreshMart(env, now);
-		} catch (err) {
-			error = `mart: ${err instanceof Error ? err.message : String(err)}`;
-			console.error("mart refresh failed", { runId: record.run_id, error });
+		const errors: string[] = [];
+		for (const [name, refresh] of [
+			["mart", refreshMart],
+			["activities", refreshActivities],
+		] as const) {
+			try {
+				await refresh(env, now);
+			} catch (err) {
+				errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
+				console.error(`${name} refresh failed`, { runId: record.run_id, error: errors.at(-1) });
+			}
 		}
+		if (errors.length > 0) error = errors.join("; ");
 	}
 	try {
 		await pushGatus(
@@ -282,6 +295,9 @@ export async function handleFetch(
 	if (!(await isAllowed(request, access, keys))) return new Response("forbidden", { status: 403 });
 
 	const url = new URL(request.url);
+	if (url.pathname === "/mcp") {
+		return handleMcp(request, { db: env.DB, today: jstDate(now), since: (days) => jstDate(now, -(days - 1)) });
+	}
 	if (request.method !== "GET") return new Response("method not allowed", { status: 405 });
 	if (url.pathname === "/") return Response.redirect(new URL("/view/morning", url).toString(), 302);
 	if (url.pathname === "/view/morning") {
