@@ -24,4 +24,4 @@
 - Worker: main への push で `.github/workflows/deploy.yml` が出す。秘密は `.github/deploy/worker.env.op` の参照先（1Password の `gh-deploy/chabashira`）から入る
 - 過去の分: `op run --env-file=.github/deploy/worker.env.op -- node workers/intervals/scripts/backfill.ts <最初の年>`。1 年ずつ取り、年ごとに `intervals_ops.runs` に 1 行書く
 - mart を手元で作り直す: `op run --env-file=.github/deploy/worker.env.op -- node workers/intervals/scripts/build-mart.ts`。D1 には書かない
-- infra: `op run --env-file=infra/envs/prod/.env.op -- tofu -chdir=infra/envs/prod apply`。state は R2 の `chabatake-tfstate` の `chabashira/chanuco/terraform.tfstate`
+- infra: PR で plan、main に入ると `deploy` が Worker のデプロイの前に apply する（消すものを含むときは Environment `production-approval` で止まる）。state は GCS の `chanuco-chabashira-tfstate` の `prod/`。手元の plan は `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token) tofu -chdir=infra/envs/prod plan -lock=false`

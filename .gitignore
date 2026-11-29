@@ -25,3 +25,5 @@ workers/*/node_modules/
 workers/*/dist/
 workers/*/.wrangler/
 workers/*/worker-configuration.d.ts
+infra/envs/prod/tfplan
+plan.txt

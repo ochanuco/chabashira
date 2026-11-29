@@ -27,4 +27,4 @@
 ## 確かめ方
 
 - Worker: `workers/<出どころ>` で `pnpm run typecheck && pnpm test && pnpm run build`（CI と同じ）
-- infra: `op run --env-file=infra/envs/prod/.env.op -- tofu -chdir=infra/envs/prod plan`。手元の gcloud の認証で動かす（`GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`）
+- infra: `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token) tofu -chdir=infra/envs/prod plan -lock=false`。apply は main に入れて CI に任せる
