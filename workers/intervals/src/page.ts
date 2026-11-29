@@ -102,6 +102,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
   .week .verdict { display: inline; }
   .spark { grid-column: 2; grid-row: 1 / 4; height: 150px; }
   .spark.sleep { height: 250px; }
+  .head.top { align-items: start; }
   .dial { grid-row: 1 / 3; grid-column: 2; width: 150px; height: 150px; }
 }
 @media (max-width: 759px) { .week .verdict { display: none; } }
@@ -260,7 +261,7 @@ function dial(row, sleepH) {
 
 function sleepRow(m, row) {
   const s = stats(m, row), dur = verdict(m, s);
-  const wrap = el("article", "metric"), head = el("div", "head");
+  const wrap = el("article", "metric"), head = el("div", "head top");
   // 入眠が帯の外のときだけ言う
   let late = null;
   if (typeof row?.on === "number" && row.on_sd28 !== null) {
@@ -354,7 +355,7 @@ function drawSleep(chart, m, allRows) {
     xAxis: [{ ...x, axisLabel: { ...x.axisLabel, show: false } }, { ...x, gridIndex: 1 }],
     yAxis: [
       { type: "value", inverse: true, min: lo, max: hi, interval: wide ? 2 : 4, show: wide, axisLabel: { color: quiet, fontSize: 11, formatter: (v) => ((v + BASE) % 24) + "時" }, splitLine: { lineStyle: { color: rule } } },
-      { type: "value", gridIndex: 1, scale: true, show: wide, splitNumber: 2, axisLabel: { color: quiet, fontSize: 11, formatter: (v) => v + "h" }, splitLine: { lineStyle: { color: rule } } },
+      { type: "value", gridIndex: 1, show: wide, min: (v) => Math.floor(v.min), max: (v) => Math.ceil(v.max), minInterval: 1, splitNumber: 2, axisLabel: { color: quiet, fontSize: 11, formatter: (v) => v + "h" }, splitLine: { lineStyle: { color: rule } } },
     ],
     series: [
       ...["on", "off"].flatMap((k) => [
