@@ -72,7 +72,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
 .verdict.good { color: var(--good); } .verdict.care { color: var(--care); } .verdict.none { color: var(--quiet); }
 .spark { height: 56px; }
 .spark.sleep { height: 104px; }
-.dial { width: 128px; height: 128px; overflow: visible; }
+.dial { width: 128px; height: 128px; overflow: visible; justify-self: center; }
 .dial-big { font-size: 26px; font-weight: 300; fill: var(--ink); font-variant-numeric: tabular-nums; }
 .dial-unit { font-size: 11px; fill: var(--quiet); }
 .dial-sub { font-size: 11px; fill: var(--quiet); font-variant-numeric: tabular-nums; }
@@ -102,8 +102,8 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
   .week .verdict { display: inline; }
   .spark { grid-column: 2; grid-row: 1 / 4; height: 150px; }
   .spark.sleep { height: 250px; }
-  .head.top { align-items: start; }
-  .dial { grid-row: 1 / 3; grid-column: 2; width: 150px; height: 150px; }
+  .head.top { grid-template-columns: 1fr; }
+  .dial { grid-row: 2; grid-column: 1; width: 150px; height: 150px; }
 }
 @media (max-width: 759px) { .week .verdict { display: none; } }
 </style>
@@ -328,6 +328,10 @@ function drawSleep(chart, m, allRows) {
   const quiet = css("--quiet"), rule = css("--rule");
   const ons = rows.map((r) => r.on).filter((x) => typeof x === "number"), offs = rows.map((r) => r.off).filter((x) => typeof x === "number");
   const lo = Math.floor(Math.min(...ons, 6) / 2) * 2, hi = Math.ceil(Math.max(...offs, 15) / 2) * 2;
+  // 下段の軸は目盛りを 3 本（下端・真ん中・上端）にし、時間の切りのよい値で切る
+  const durVals = series.flatMap((s) => [s.v, s.week, s.mean === null || s.sd === null ? null : s.mean - s.sd, s.mean === null || s.sd === null ? null : s.mean + s.sd]).filter((v) => v !== null);
+  const dMin = Math.floor(Math.min(...durVals, 6)), dStep = Math.max(1, Math.ceil((Math.max(...durVals, 8) - dMin) / 2));
+  const durAxis = { min: dMin, max: dMin + 2 * dStep, interval: dStep };
   const recent = (r, i) => i > last - 30 && typeof r.on === "number" && typeof r.off === "number";
   const x = {
     type: "category", data: rows.map((r) => r.date), boundaryGap: false, show: wide,
@@ -355,7 +359,7 @@ function drawSleep(chart, m, allRows) {
     xAxis: [{ ...x, axisLabel: { ...x.axisLabel, show: false } }, { ...x, gridIndex: 1 }],
     yAxis: [
       { type: "value", inverse: true, min: lo, max: hi, interval: wide ? 2 : 4, show: wide, axisLabel: { color: quiet, fontSize: 11, formatter: (v) => ((v + BASE) % 24) + "時" }, splitLine: { lineStyle: { color: rule } } },
-      { type: "value", gridIndex: 1, show: wide, min: (v) => Math.floor(v.min), max: (v) => Math.ceil(v.max), minInterval: 1, splitNumber: 2, axisLabel: { color: quiet, fontSize: 11, formatter: (v) => v + "h" }, splitLine: { lineStyle: { color: rule } } },
+      { type: "value", gridIndex: 1, show: wide, ...durAxis, axisLabel: { color: quiet, fontSize: 11, formatter: (v) => v + "h" }, splitLine: { lineStyle: { color: rule } } },
     ],
     series: [
       ...["on", "off"].flatMap((k) => [
