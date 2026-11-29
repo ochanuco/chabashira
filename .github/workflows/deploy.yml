@@ -1,13 +1,15 @@
 name: deploy
 run-name: deploy chabashira-intervals @ ${{ inputs.ref || github.sha }}
 
-# main への push で intervals の Worker を本番に出す。承認は deploy-plan が危ないと判定したとき（前回の記録なし・ロールバック）だけ、
-# Environment production-approval で止まる。手動実行はロールバック用
+# main への push で、infra/ を apply してから intervals の Worker を本番に出す。Worker の承認は deploy-plan が危ないと判定したとき
+# （前回の記録なし・ロールバック）だけ、Environment production-approval で止まる。手動実行は Worker のロールバック用で、infra/ は戻さない
 on:
   push:
     branches: [main]
     paths:
       - workers/intervals/**
+      - infra/**
+      - .github/workflows/infra.yml
       - .github/deploy/worker.env.op
       - .github/workflows/deploy.yml
   workflow_dispatch:
@@ -33,8 +35,18 @@ jobs:
     with:
       ref: ${{ inputs.ref || 'main' }}
       approval-environment: production-approval
-  deploy:
+  infra:
     needs: plan
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/infra.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+  deploy:
+    needs: [plan, infra]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.infra.result == 'success' || needs.infra.result == 'skipped') }}
     uses: ochanuco/.github/.github/workflows/deploy.yml@ddb8e656d5e975d255c122b0090df4efcb7a5cae # v1.8.0
     with:
       ref: ${{ needs.plan.outputs.sha }}

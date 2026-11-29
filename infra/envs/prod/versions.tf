@@ -1,21 +1,9 @@
 terraform {
   required_version = ">= 1.11"
-  backend "s3" {
-    bucket = "chabatake-tfstate"
-    key    = "chabashira/chanuco/terraform.tfstate"
-    region = "auto"
-
-    endpoints = {
-      s3 = "https://0f0afc29667897a1a5452c6e36859467.r2.cloudflarestorage.com"
-    }
-
-    use_lockfile                = true
-    use_path_style              = true
-    skip_credentials_validation = true
-    skip_region_validation      = true
-    skip_requesting_account_id  = true
-    skip_metadata_api_check     = true
-    skip_s3_checksum            = true
+  # アプリ層の state は chanuco のバケットに置く。CI は WIF だけで読み書きする（バケットと SA は chabatake の gcp/）
+  backend "gcs" {
+    bucket = "chanuco-chabashira-tfstate"
+    prefix = "prod"
   }
 
   required_providers {
