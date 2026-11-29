@@ -5,6 +5,7 @@ import { type DateRange, type Activity, fetchActivities, fetchWellness, type Wel
 import type { JWTVerifyGetKey } from "jose";
 import { type AccessConfig, isAllowed } from "./access.ts";
 import { copyToD1, getState, type MartConfig, rebuildMorningMart, setState } from "./mart.ts";
+import { morningMessage, postDiscord } from "./notify.ts";
 import { MORNING_PAGE } from "./page.ts";
 
 export type Bindings = {
@@ -20,6 +21,8 @@ export type Bindings = {
 	GATUS_TOKEN: string;
 	CF_ACCESS_CLIENT_ID: string;
 	CF_ACCESS_CLIENT_SECRET: string;
+	MORNING_URL: string;
+	DISCORD_WEBHOOK_URL: string;
 };
 
 export type Credentials = { intervalsApiKey: string; serviceAccountKey: string; projectId: string };
@@ -185,10 +188,10 @@ export function isMorningComplete(w: Wellness | undefined): boolean {
 	return w !== undefined && [w.hrv, w.restingHR, w.sleepSecs].every((v) => typeof v === "number");
 }
 
-export type PollResult = "already" | "waiting" | "ready";
+export type PollResult = "already" | "waiting" | "ready" | "incomplete";
 
-// 5〜11 時の 10 分ごと: 今朝の HRV・安静時心拍・睡眠時間がそろったら、その日だけ raw に書き、mart を作り直して D1 に写す。
-// そろうまでは何も書かない。済んだ印は D1 に写した後に付けるので、途中で落ちたら次の回がやり直す
+// 5〜11 時の 10 分ごと: 今朝の HRV・安静時心拍・睡眠時間がそろったら、その日だけ raw に書き、mart を作り直して D1 に写し、Discord に送る。
+// そろうまでは何も書かない。済んだ印は送った後に付けるので、途中で落ちたら次の回がやり直す
 export async function pollMorning(env: Bindings, now: Date = new Date()): Promise<PollResult> {
 	const today = jstDate(now);
 	if ((await getState(env.DB, MORNING_READY)) === today) return "already";
@@ -198,8 +201,38 @@ export async function pollMorning(env: Bindings, now: Date = new Date()): Promis
 	const todays = wellness.find((w) => w.id === today);
 	if (!isMorningComplete(todays)) return "waiting";
 
+	await ingestToday(env, creds, todays as Wellness, now);
+	await notifyMorning(env, today, false);
+	await setState(env.DB, MORNING_READY, today).run();
+	return "ready";
+}
+
+// 11 時: そろわないまま見回りが終わった日は、届いた分だけで mart を作り直して送る。何も届いていなくても送る（時計を着けずに寝た日が分かる）
+export async function finishMorning(env: Bindings, now: Date = new Date()): Promise<PollResult> {
+	const today = jstDate(now);
+	if ((await getState(env.DB, MORNING_READY)) === today) return "already";
+
+	const creds = credentials(env);
+	const wellness = await fetchWellness(creds.intervalsApiKey, { oldest: today, newest: today });
+	const todays = wellness.find((w) => w.id === today);
+	if (todays && [todays.hrv, todays.restingHR, todays.sleepSecs].some((v) => typeof v === "number")) {
+		await ingestToday(env, creds, todays, now);
+	}
+	await notifyMorning(env, today, true);
+	await setState(env.DB, MORNING_READY, today).run();
+	return "incomplete";
+}
+
+async function notifyMorning(env: Bindings, today: string, incomplete: boolean): Promise<void> {
+	const { results } = await env.DB.prepare("SELECT row FROM morning WHERE date >= ? ORDER BY date").bind(today).all<{ row: string }>();
+	const row = results.map((r) => JSON.parse(r.row) as Record<string, unknown>).find((r) => r.date === today);
+	await postDiscord(env.DISCORD_WEBHOOK_URL, morningMessage(today, row, env.MORNING_URL, incomplete));
+}
+
+async function ingestToday(env: Bindings, creds: Credentials, todays: Wellness, now: Date): Promise<void> {
+	const today = jstDate(now);
 	const runId = crypto.randomUUID();
-	const result = await writeRaw(creds, runId, now, [], [todays as Wellness]);
+	const result = await writeRaw(creds, runId, now, [], [todays]);
 	await recordRun(
 		creds,
 		{
@@ -215,8 +248,6 @@ export async function pollMorning(env: Bindings, now: Date = new Date()): Promis
 		now,
 	);
 	await refreshMart(env, now);
-	await setState(env.DB, MORNING_READY, today).run();
-	return "ready";
 }
 
 export function jstHour(time: number): number {
@@ -229,6 +260,11 @@ export async function scheduled(scheduledTime: number, env: Bindings): Promise<v
 	if (hour >= 5 && hour < 11) {
 		const result = await pollMorning(env, now);
 		console.log("morning poll", { result });
+		return;
+	}
+	if (hour === 11) {
+		const result = await finishMorning(env, now);
+		console.log("morning finish", { result });
 		return;
 	}
 	await run(env, now);

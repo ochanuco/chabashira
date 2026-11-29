@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose";
-import { type Bindings, handleFetch, jstHour, MORNING_READY, pollMorning, run, scheduled, windowRange } from "../src/index.ts";
+import { type Bindings, finishMorning, handleFetch, jstHour, MORNING_READY, pollMorning, run, scheduled, windowRange } from "../src/index.ts";
 import { FakeD1 } from "./fake-d1.ts";
 
 async function testServiceAccountKey(): Promise<string> {
@@ -30,13 +30,15 @@ async function makeEnv(): Promise<Bindings & { DB: D1Database }> {
 		GATUS_TOKEN: "gatus-token",
 		CF_ACCESS_CLIENT_ID: "access-id",
 		CF_ACCESS_CLIENT_SECRET: "access-secret",
+		MORNING_URL: "https://lifelog.example/view/morning",
+		DISCORD_WEBHOOK_URL: "https://discord.example/webhook",
 	};
 }
 
 type Call = { url: string; init?: RequestInit };
 type InsertBody = { rows: { insertId: string; json: Record<string, unknown> }[] };
 
-type Handlers = { activities?: Response; wellness?: Response; martRows?: object[]; queryFails?: boolean };
+type Handlers = { activities?: Response; wellness?: Response; martRows?: object[]; queryFails?: boolean; discord?: Response };
 
 function mockFetch(handlers: Handlers) {
 	const calls: Call[] = [];
@@ -64,10 +66,15 @@ function mockFetch(handlers: Handlers) {
 				});
 			}
 			if (url.startsWith("https://status.example/")) return new Response("", { status: 200 });
+			if (url === "https://discord.example/webhook") return (handlers.discord ?? new Response(null, { status: 204 })).clone();
 			throw new Error(`unexpected fetch ${url}`);
 		}),
 	);
 	return calls;
+}
+
+function posted(calls: Call[]): string[] {
+	return calls.filter((c) => c.url === "https://discord.example/webhook").map((c) => (JSON.parse(String(c.init?.body)) as { content: string }).content);
 }
 
 function queries(calls: Call[]): string[] {
@@ -191,6 +198,14 @@ describe("pollMorning", () => {
 		expect([...db.morning.keys()]).toEqual(["2026-01-10"]);
 		expect(db.state.get(MORNING_READY)).toBe("2026-01-10");
 		expect(calls.some((c) => c.url.startsWith("https://status.example/"))).toBe(false);
+		expect(posted(calls)).toHaveLength(1);
+	});
+
+	it("送れなかったら済んだ印を付けず、次の回がやり直す", async () => {
+		const env = await makeEnv();
+		mockFetch({ wellness: Response.json([complete]), martRows: [{ date: "2026-01-10" }], discord: new Response("bad", { status: 500 }) });
+		await expect(pollMorning(env, MORNING)).rejects.toThrow("discord webhook 500");
+		expect((env.DB as unknown as FakeD1).state.has(MORNING_READY)).toBe(false);
 	});
 
 	it("済んだ日は intervals.icu を読まない", async () => {
@@ -206,6 +221,41 @@ describe("pollMorning", () => {
 		mockFetch({ wellness: Response.json([complete]), queryFails: true });
 		await expect(pollMorning(env, MORNING)).rejects.toThrow();
 		expect((env.DB as unknown as FakeD1).state.has(MORNING_READY)).toBe(false);
+	});
+});
+
+// 2026-01-10 11:00 JST
+const ELEVEN = new Date("2026-01-10T02:00:00Z");
+
+describe("finishMorning", () => {
+	it("届いた分だけで mart を作り直し、そろわなかったと送る", async () => {
+		const env = await makeEnv();
+		const calls = mockFetch({
+			wellness: Response.json([{ id: "2026-01-10", hrv: 1, restingHR: 2, sleepSecs: null }]),
+			martRows: [{ date: "2026-01-10", hrv: 1, resting_hr: 2 }],
+		});
+		expect(await finishMorning(env, ELEVEN)).toBe("incomplete");
+		expect(inserted(calls, "intervals_raw/tables/wellness")).toHaveLength(1);
+		const [content] = posted(calls);
+		expect(content).toContain("そろわなかった");
+		expect(content).toContain("睡眠 届いていない");
+		expect((env.DB as unknown as FakeD1).state.get(MORNING_READY)).toBe("2026-01-10");
+	});
+
+	it("何も届いていなければ raw に書かずに送る", async () => {
+		const env = await makeEnv();
+		const calls = mockFetch({ wellness: Response.json([]) });
+		expect(await finishMorning(env, ELEVEN)).toBe("incomplete");
+		expect(calls.filter((c) => c.url.includes("bigquery"))).toEqual([]);
+		expect(posted(calls)[0]).toContain("HRV 届いていない");
+	});
+
+	it("そろって送った日は何もしない", async () => {
+		const env = await makeEnv();
+		(env.DB as unknown as FakeD1).state.set(MORNING_READY, "2026-01-10");
+		const calls = mockFetch({});
+		expect(await finishMorning(env, ELEVEN)).toBe("already");
+		expect(calls).toEqual([]);
 	});
 });
 
