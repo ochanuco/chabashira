@@ -1,6 +1,7 @@
-// Worker が使う文だけを解する D1 の代わり。morning と state を Map で持つ
+// Worker が使う文だけを解する D1 の代わり。morning・activities・state を Map で持つ
 export class FakeD1 {
 	morning = new Map<string, string>();
+	activities = new Map<string, { date: string; row: string }>();
 	state = new Map<string, string>();
 	batches = 0;
 
@@ -11,11 +12,13 @@ export class FakeD1 {
 	async batch(statements: FakeStatement[]) {
 		this.batches++;
 		const morning = new Map(this.morning);
+		const activities = new Map(this.activities);
 		const state = new Map(this.state);
 		try {
 			for (const s of statements) s.apply();
 		} catch (err) {
 			this.morning = morning;
+			this.activities = activities;
 			this.state = state;
 			throw err;
 		}
@@ -44,6 +47,20 @@ class FakeStatement {
 		if (sql.startsWith("INSERT INTO morning")) {
 			for (let i = 0; i < p.length; i += 2) this.db.morning.set(String(p[i]), String(p[i + 1]));
 			return;
+		}
+		if (sql === "DELETE FROM activities") {
+			this.db.activities.clear();
+			return;
+		}
+		if (sql.startsWith("INSERT INTO activities")) {
+			for (let i = 0; i < p.length; i += 3) this.db.activities.set(String(p[i]), { date: String(p[i + 1]), row: String(p[i + 2]) });
+			return;
+		}
+		if (sql.startsWith("SELECT row FROM activities")) {
+			return [...this.db.activities.entries()]
+				.filter(([, a]) => a.date >= String(p[0]))
+				.sort(([ia, a], [ib, b]) => a.date.localeCompare(b.date) || ia.localeCompare(ib))
+				.map(([, a]) => ({ row: a.row }));
 		}
 		if (sql.startsWith("INSERT INTO state")) {
 			this.db.state.set(String(p[0]), String(p[1]));

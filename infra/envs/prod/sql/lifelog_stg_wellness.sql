@@ -4,6 +4,9 @@ SELECT
   SAFE_CAST(JSON_VALUE(item, '$.hrv') AS FLOAT64) AS hrv,
   SAFE_CAST(JSON_VALUE(item, '$.restingHR') AS INT64) AS resting_hr,
   SAFE_CAST(JSON_VALUE(item, '$.sleepSecs') AS INT64) AS sleep_secs,
+  SAFE_CAST(JSON_VALUE(item, '$.ctl') AS FLOAT64) AS ctl,
+  SAFE_CAST(JSON_VALUE(item, '$.atl') AS FLOAT64) AS atl,
+  SAFE_CAST(JSON_VALUE(item, '$.weight') AS FLOAT64) AS weight,
   fetched_at
 FROM `${project_id}.intervals_raw.wellness`
 QUALIFY ROW_NUMBER() OVER (PARTITION BY date ORDER BY fetched_at DESC) = 1

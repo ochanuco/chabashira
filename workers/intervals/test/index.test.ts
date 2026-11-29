@@ -38,7 +38,15 @@ async function makeEnv(): Promise<Bindings & { DB: D1Database }> {
 type Call = { url: string; init?: RequestInit };
 type InsertBody = { rows: { insertId: string; json: Record<string, unknown> }[] };
 
-type Handlers = { activities?: Response; wellness?: Response; martRows?: object[]; queryFails?: boolean; discord?: Response };
+type Handlers = {
+	activities?: Response;
+	wellness?: Response;
+	martRows?: object[];
+	activityRows?: object[];
+	queryFails?: boolean;
+	activityQueryFails?: boolean;
+	discord?: Response;
+};
 
 function mockFetch(handlers: Handlers) {
 	const calls: Call[] = [];
@@ -58,11 +66,14 @@ function mockFetch(handlers: Handlers) {
 			if (url.endsWith("/queries")) {
 				if (handlers.queryFails) return new Response("denied", { status: 403 });
 				const { query } = JSON.parse(String(init?.body)) as { query: string };
+				const isActivities = query.includes("lifelog_mart.activities");
+				if (isActivities && handlers.activityQueryFails) return new Response("denied", { status: 403 });
 				if (query.includes("CREATE OR REPLACE TABLE")) return Response.json({ jobComplete: true, jobReference: { jobId: "j1" } });
+				const rows = (isActivities ? handlers.activityRows : handlers.martRows) ?? [];
 				return Response.json({
 					jobComplete: true,
 					jobReference: { jobId: "j2" },
-					rows: (handlers.martRows ?? []).map((r) => ({ f: [{ v: JSON.stringify(r) }] })),
+					rows: rows.map((r) => ({ f: [{ v: JSON.stringify(r) }] })),
 				});
 			}
 			if (url.startsWith("https://status.example/")) return new Response("", { status: 200 });
@@ -137,7 +148,33 @@ describe("run", () => {
 
 		expect([...db.morning.keys()]).toEqual(["2026-01-09", "2026-01-10"]);
 		expect(db.state.get("copied_at")).toBe(NOW.toISOString());
-		expect(db.batches).toBe(1);
+		expect(db.batches).toBe(2);
+	});
+
+	it("運動の mart も作り直し、D1 にまるごと写す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.activities.set("old", { date: "2020-01-01", row: "{}" });
+		const activityRows = Array.from({ length: 40 }, (_, i) => ({ activity_id: `a${i}`, date: "2026-01-05", type: "Ride" }));
+		const calls = mockFetch({ activityRows });
+		await run(env, NOW);
+
+		expect(queries(calls).some((q) => q.includes("CREATE OR REPLACE TABLE lifelog_mart.activities"))).toBe(true);
+		expect(db.activities.size).toBe(40);
+		expect(db.activities.has("old")).toBe(false);
+		expect(JSON.parse(String(db.activities.get("a0")?.row))).toMatchObject({ type: "Ride" });
+	});
+
+	it("運動の mart が落ちても朝の体調は写し、Gatus に失敗を送る", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		const calls = mockFetch({ martRows: [{ date: "2026-01-10" }], activityQueryFails: true });
+		await run(env, NOW);
+
+		expect([...db.morning.keys()]).toEqual(["2026-01-10"]);
+		const gatus = calls.find((c) => c.url.startsWith("https://status.example/"));
+		expect(gatus?.url).toContain("success=false");
+		expect(decodeURIComponent(String(gatus?.url))).toContain("activities:");
 	});
 
 	it("mart を作れなかったら、Gatus に失敗を送る", async () => {
@@ -195,6 +232,7 @@ describe("pollMorning", () => {
 		expect(inserted(calls, "intervals_raw/tables/activities")).toEqual([]);
 		expect(inserted(calls, "intervals_ops/tables/runs")[0]?.json).toMatchObject({ status: "ok", wellness: 1, oldest: "2026-01-10" });
 		expect(queries(calls)[0]).toContain("CREATE OR REPLACE TABLE lifelog_mart.morning");
+		expect(queries(calls).some((q) => q.includes("lifelog_mart.activities"))).toBe(false);
 		expect([...db.morning.keys()]).toEqual(["2026-01-10"]);
 		expect(db.state.get(MORNING_READY)).toBe("2026-01-10");
 		expect(calls.some((c) => c.url.startsWith("https://status.example/"))).toBe(false);
@@ -323,5 +361,81 @@ describe("handleFetch", () => {
 
 		const api = await handleFetch(get("/api/morning?days=30", token), env, MORNING, keys);
 		expect(await api.json()).toEqual({ today: "2026-01-10", copied_at: null, rows: [{ date: "2026-01-10", hrv: 1 }] });
+	});
+
+	const rpc = (body: unknown, token?: string, headers: Record<string, string> = {}) =>
+		new Request("https://lifelog.example/mcp", {
+			method: "POST",
+			headers: { "Content-Type": "application/json", ...(token ? { "Cf-Access-Jwt-Assertion": token } : {}), ...headers },
+			body: JSON.stringify(body),
+		});
+	const call = (name: string, args: Record<string, unknown> = {}) => ({
+		jsonrpc: "2.0",
+		id: 1,
+		method: "tools/call",
+		params: { name, arguments: args },
+	});
+	type ToolResponse = { result: { structuredContent: Record<string, unknown>; isError?: boolean } };
+
+	it("/mcp も Access の JWT が無ければ断る", async () => {
+		const env = await makeEnv();
+		const { keys } = await signer();
+		expect((await handleFetch(rpc({ jsonrpc: "2.0", id: 1, method: "ping" }), env, MORNING, keys)).status).toBe(403);
+	});
+
+	it("/mcp は initialize と tools/list に答え、GET と通知は受けない", async () => {
+		const env = await makeEnv();
+		const { keys, token } = await signer();
+		const init = await handleFetch(
+			rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }, token),
+			env,
+			MORNING,
+			keys,
+		);
+		expect(await init.json()).toMatchObject({ id: 1, result: { protocolVersion: "2025-06-18", serverInfo: { name: "lifelog" } } });
+
+		const tools = (await (await handleFetch(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, token), env, MORNING, keys)).json()) as {
+			result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] };
+		};
+		expect(tools.result.tools.map((t) => t.name)).toEqual(["morning", "activities"]);
+		expect(tools.result.tools.every((t) => t.annotations.readOnlyHint)).toBe(true);
+
+		const notice = await handleFetch(rpc({ jsonrpc: "2.0", method: "notifications/initialized" }, token), env, MORNING, keys);
+		expect(notice.status).toBe(202);
+		const getMcp = await handleFetch(get("/mcp", token), env, MORNING, keys);
+		expect(getMcp.status).toBe(405);
+		const crossSite = await handleFetch(rpc({ jsonrpc: "2.0", id: 3, method: "ping" }, token, { Origin: "https://evil.example" }), env, MORNING, keys);
+		expect(crossSite.status).toBe(403);
+	});
+
+	it("/mcp の morning は指定した日数の朝の体調を返す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.morning.set("2026-01-03", JSON.stringify({ date: "2026-01-03" }));
+		db.morning.set("2026-01-04", JSON.stringify({ date: "2026-01-04", hrv: 1 }));
+		db.morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", hrv: 2 }));
+		const { keys, token } = await signer();
+
+		const res = (await (await handleFetch(rpc(call("morning", { days: 7 }), token), env, MORNING, keys)).json()) as ToolResponse;
+		expect(res.result.structuredContent).toEqual({
+			today: "2026-01-10",
+			copied_at: null,
+			rows: [{ date: "2026-01-04", hrv: 1 }, { date: "2026-01-10", hrv: 2 }],
+		});
+	});
+
+	it("/mcp の activities は type で絞れ、範囲外の days は道具のエラーにする", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.activities.set("a1", { date: "2026-01-08", row: JSON.stringify({ activity_id: "a1", type: "Ride" }) });
+		db.activities.set("a2", { date: "2026-01-09", row: JSON.stringify({ activity_id: "a2", type: "Run" }) });
+		db.activities.set("a0", { date: "2025-06-01", row: JSON.stringify({ activity_id: "a0", type: "Ride" }) });
+		const { keys, token } = await signer();
+
+		const rides = (await (await handleFetch(rpc(call("activities", { types: ["Ride"] }), token), env, MORNING, keys)).json()) as ToolResponse;
+		expect(rides.result.structuredContent).toEqual({ today: "2026-01-10", activities: [{ activity_id: "a1", type: "Ride" }] });
+
+		const bad = (await (await handleFetch(rpc(call("activities", { days: 0 }), token), env, MORNING, keys)).json()) as ToolResponse;
+		expect(bad.result.isError).toBe(true);
 	});
 });

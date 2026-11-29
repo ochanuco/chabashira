@@ -1,11 +1,13 @@
 import { runQuery } from "./bigquery.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
+import { buildActivitiesMart, readActivitiesMart } from "./sql/activities.ts";
 import { buildMorningMart, readMorningMart } from "./sql/morning.ts";
 
 export type MartConfig = { serviceAccountKey: string; projectId: string; location: string };
 
-// D1 は 1 文に 100 個までしか値を束縛できない。1 行 2 個なので 50 行ずつ
-const ROWS_PER_INSERT = 50;
+// D1 は 1 文に 100 個までしか値を束縛できない。morning は 1 行 2 個、activities は 3 個
+const MORNING_ROWS_PER_INSERT = 50;
+const ACTIVITY_ROWS_PER_INSERT = 33;
 
 export async function rebuildMorningMart(config: MartConfig, now: Date): Promise<string[]> {
 	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
@@ -13,17 +15,27 @@ export async function rebuildMorningMart(config: MartConfig, now: Date): Promise
 	return runQuery(token, config.projectId, config.location, readMorningMart);
 }
 
+export async function rebuildActivitiesMart(config: MartConfig, now: Date): Promise<string[]> {
+	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
+	await runQuery(token, config.projectId, config.location, buildActivitiesMart);
+	return runQuery(token, config.projectId, config.location, readActivitiesMart);
+}
+
+function field(row: string, key: string): string {
+	const value = (JSON.parse(row) as Record<string, unknown>)[key];
+	if (typeof value !== "string") throw new Error(`mart row has no ${key}`);
+	return value;
+}
+
 export function martDate(row: string): string {
-	const date = (JSON.parse(row) as { date?: unknown }).date;
-	if (typeof date !== "string") throw new Error("mart row has no date");
-	return date;
+	return field(row, "date");
 }
 
 // 消すのと入れるのを 1 つの batch にして、ページが空の表を読む時間を作らない
 export async function copyToD1(db: D1Database, rows: string[], now: Date): Promise<void> {
 	const statements: D1PreparedStatement[] = [db.prepare("DELETE FROM morning")];
-	for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
-		const chunk = rows.slice(i, i + ROWS_PER_INSERT);
+	for (let i = 0; i < rows.length; i += MORNING_ROWS_PER_INSERT) {
+		const chunk = rows.slice(i, i + MORNING_ROWS_PER_INSERT);
 		statements.push(
 			db
 				.prepare(`INSERT INTO morning (date, row) VALUES ${chunk.map(() => "(?, ?)").join(", ")}`)
@@ -31,6 +43,19 @@ export async function copyToD1(db: D1Database, rows: string[], now: Date): Promi
 		);
 	}
 	statements.push(setState(db, "copied_at", now.toISOString()));
+	await db.batch(statements);
+}
+
+export async function copyActivitiesToD1(db: D1Database, rows: string[]): Promise<void> {
+	const statements: D1PreparedStatement[] = [db.prepare("DELETE FROM activities")];
+	for (let i = 0; i < rows.length; i += ACTIVITY_ROWS_PER_INSERT) {
+		const chunk = rows.slice(i, i + ACTIVITY_ROWS_PER_INSERT);
+		statements.push(
+			db
+				.prepare(`INSERT INTO activities (id, date, row) VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}`)
+				.bind(...chunk.flatMap((row) => [field(row, "activity_id"), martDate(row), row])),
+		);
+	}
 	await db.batch(statements);
 }
 
