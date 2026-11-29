@@ -9,7 +9,7 @@
 
 | 主語 | stg | mart |
 |---|---|---|
-| 自分 | `lifelog_stg.wellness`（intervals.icu の wellness を 1 日 1 行にした view） | `lifelog_mart.morning`（Worker が stg から作り直し、D1 に写して https://lifelog.chanu.co/view/morning で見せる） |
+| 自分 | `lifelog_stg.wellness`（intervals.icu の wellness を 1 日 1 行にした view）、`lifelog_stg.sleep`（HA の睡眠を起床の日で 1 日 1 行にした view。`chanoma_raw` の authorized view） | `lifelog_mart.morning`（Worker が stg から作り直し、D1 に写して https://lifelog.chanu.co/view/morning で見せる） |
 
 ## 構成
 

@@ -1,5 +1,5 @@
 // /view/morning のページ。データは /api/morning から読む。描画は ECharts
-// 指標ごとに 1 段: 数字・目盛りつきの物差し（帯が 28 日の平均 ± 標準偏差、丸が今朝）・流れのグラフ。
+// 指標ごとに 1 段: 数字・目盛りつきの物差し（帯が 28 日の平均 ± 標準偏差、丸が今朝）・流れのグラフ。睡眠には入眠と起床の時刻も出す。
 // スマホは数字の横に直近 30 日の小さなグラフ、広い画面は右に 90 日のグラフを置く
 export const MORNING_PAGE = `<!doctype html>
 <html lang="ja">
@@ -66,6 +66,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
 .value { font-size: 2.1rem; font-weight: 300; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .value small { font-size: 0.85rem; font-weight: 400; color: var(--quiet); margin-left: 4px; }
 .verdict { font-size: 13px; font-weight: 500; }
+.span { font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .verdict.good { color: var(--good); } .verdict.care { color: var(--care); } .verdict.none { color: var(--quiet); }
 .spark { height: 56px; }
 .scale { grid-column: 1 / -1; display: grid; gap: 2px; }
@@ -135,6 +136,8 @@ function verdict(m, s) {
   return { cls: better ? "good" : "care", text: high ? m.words[1] : m.words[0] };
 }
 
+const clock = (iso) => new Date(iso).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo", hour: "numeric", minute: "2-digit" });
+
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -189,7 +192,9 @@ function metricRow(m, row) {
   const head = el("div", "head");
   const value = el("span", "value", s.v === null ? "—" : fmt(m, s.v));
   if (s.v !== null) value.append(el("small", "", m.unit));
-  head.append(el("span", "name", m.label), value, el("span", "verdict " + vd.cls, vd.text));
+  head.append(el("span", "name", m.label), value);
+  if (m.key === "sleep_secs" && row?.sleep_start && row?.sleep_end) head.append(el("span", "span", clock(row.sleep_start) + " – " + clock(row.sleep_end)));
+  head.append(el("span", "verdict " + vd.cls, vd.text));
   const spark = el("div", "spark");
   const week = el("div", "week");
   week.append(el("span", "verdict " + vd.cls, vd.text), el("span", "", s.week === null ? "" : "7日 " + fmt(m, s.week) + " " + m.unit));
