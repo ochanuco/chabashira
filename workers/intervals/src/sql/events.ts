@@ -46,9 +46,9 @@ flags AS (
   UNION ALL
   SELECT date, 'resting_hr_high', resting_hr, resting_hr_avg28, NULL, NULL, NULL FROM m WHERE resting_hr > resting_hr_avg28 + resting_hr_sd28
   UNION ALL
-  SELECT date, 'few_steps', steps, NULL, NULL, NULL, NULL FROM lifelog_stg.steps WHERE steps < ${FEW_STEPS} AND date < CURRENT_DATE('Asia/Tokyo')
+  SELECT s.date, 'few_steps', s.steps, NULL, NULL, NULL, NULL FROM lifelog_stg.steps AS s WHERE s.steps < ${FEW_STEPS} AND s.date < CURRENT_DATE('Asia/Tokyo')
   UNION ALL
-  SELECT date, 'many_steps', steps, NULL, NULL, NULL, NULL FROM lifelog_stg.steps WHERE steps >= ${MANY_STEPS} AND date < CURRENT_DATE('Asia/Tokyo')
+  SELECT s.date, 'many_steps', s.steps, NULL, NULL, NULL, NULL FROM lifelog_stg.steps AS s WHERE s.steps >= ${MANY_STEPS} AND s.date < CURRENT_DATE('Asia/Tokyo')
   UNION ALL
   SELECT date, 'ride', km, NULL, minutes, load, indoor FROM rides
 ),
