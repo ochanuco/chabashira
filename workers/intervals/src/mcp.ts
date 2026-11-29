@@ -1,3 +1,4 @@
+import { daysBetween, describe, type EventRow } from "./events.ts";
 import { getState } from "./mart.ts";
 
 // 新しい順。相手が求めた版を知っていればそれで、知らなければ先頭の版で答える
@@ -6,7 +7,7 @@ export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 const SERVER_INFO = { name: "lifelog", version: "1.0.0" };
 
 const INSTRUCTIONS =
-	"owner 本人の体の記録（朝の体調と運動）を読む。値は intervals.icu（Garmin）と Home Assistant から毎日取り込んだもの。日付と時刻は JST。";
+	"owner 本人の体の記録（朝の体調、運動、ふだんと違った日のできごと）を読む。値は intervals.icu（Garmin）と Home Assistant から毎日取り込んだもの。日付と時刻は JST。最近の様子をつかむなら events から読む。";
 
 export const DAYS_MAX = 400;
 
@@ -89,6 +90,29 @@ export const TOOLS: Tool[] = [
 			return {
 				today: context.today,
 				activities: types === null ? all : all.filter((a) => typeof a.type === "string" && types.includes(a.type)),
+			};
+		},
+	},
+	{
+		name: "events",
+		title: "ふだんと違った日のできごとを読む",
+		description:
+			"ふだんと違った日の 1 日 1 種類 1 行、古い順。kind は late_sleep（入眠がふだんより遅い）、short_sleep、hrv_low、resting_hr_high（いずれも朝の通知と同じく 28 日の平均 ± 標準偏差の外）、few_steps（3000 歩未満）、many_steps（10000 歩以上）、ride（乗った日）。text はそのまま話に使える 1 文、streak は同じ種類が続いた日数。何も無い日は行が無い。last_ride は最後に乗った日、days_since_ride は今日までの日数（記録が無ければ null）。",
+		inputSchema: { type: "object", properties: { days: days(7) }, additionalProperties: false },
+		run: async (args, context) => {
+			const since = context.since(readDays(args, 7));
+			const { results } = await context.db
+				.prepare("SELECT row FROM events WHERE date >= ? ORDER BY date, kind")
+				.bind(since)
+				.all<{ row: string }>();
+			const lastRide = await context.db
+				.prepare("SELECT MAX(date) AS date FROM activities WHERE json_extract(row, '$.type') IN ('Ride', 'VirtualRide')")
+				.first<string | null>("date");
+			return {
+				today: context.today,
+				last_ride: lastRide ?? null,
+				days_since_ride: lastRide ? daysBetween(lastRide, context.today) : null,
+				events: (rows(results) as EventRow[]).map((e) => ({ ...e, text: describe(e) })),
 			};
 		},
 	},
