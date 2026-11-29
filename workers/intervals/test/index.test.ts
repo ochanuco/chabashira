@@ -43,6 +43,7 @@ type Handlers = {
 	wellness?: Response;
 	martRows?: object[];
 	activityRows?: object[];
+	eventRows?: object[];
 	queryFails?: boolean;
 	activityQueryFails?: boolean;
 	discord?: Response;
@@ -69,7 +70,8 @@ function mockFetch(handlers: Handlers) {
 				const isActivities = query.includes("lifelog_mart.activities");
 				if (isActivities && handlers.activityQueryFails) return new Response("denied", { status: 403 });
 				if (query.includes("CREATE OR REPLACE TABLE")) return Response.json({ jobComplete: true, jobReference: { jobId: "j1" } });
-				const rows = (isActivities ? handlers.activityRows : handlers.martRows) ?? [];
+				const isEvents = query.includes("lifelog_mart.events");
+				const rows = (isEvents ? handlers.eventRows : isActivities ? handlers.activityRows : handlers.martRows) ?? [];
 				return Response.json({
 					jobComplete: true,
 					jobReference: { jobId: "j2" },
@@ -148,7 +150,7 @@ describe("run", () => {
 
 		expect([...db.morning.keys()]).toEqual(["2026-01-09", "2026-01-10"]);
 		expect(db.state.get("copied_at")).toBe(NOW.toISOString());
-		expect(db.batches).toBe(2);
+		expect(db.batches).toBe(3);
 	});
 
 	it("運動の mart も作り直し、D1 にまるごと写す", async () => {
@@ -163,6 +165,22 @@ describe("run", () => {
 		expect(db.activities.size).toBe(40);
 		expect(db.activities.has("old")).toBe(false);
 		expect(JSON.parse(String(db.activities.get("a0")?.row))).toMatchObject({ type: "Ride" });
+	});
+
+	it("できごとの mart を運動の mart の後に作り直し、D1 にまるごと写す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.events.set("2020-01-01|ride", { date: "2020-01-01", row: "{}" });
+		const eventRows = [
+			{ date: "2026-01-08", kind: "hrv_low", value: 10, usual: 20, streak: 1 },
+			{ date: "2026-01-08", kind: "ride", value: 30, usual: null, streak: 1, minutes: 60, load: 50, indoor: true },
+		];
+		const calls = mockFetch({ eventRows });
+		await run(env, NOW);
+
+		const builds = queries(calls).filter((q) => q.includes("CREATE OR REPLACE TABLE"));
+		expect(builds.findIndex((q) => q.includes("lifelog_mart.events"))).toBeGreaterThan(builds.findIndex((q) => q.includes("lifelog_mart.activities")));
+		expect([...db.events.keys()]).toEqual(["2026-01-08|hrv_low", "2026-01-08|ride"]);
 	});
 
 	it("運動の mart が落ちても朝の体調は写し、Gatus に失敗を送る", async () => {
@@ -397,7 +415,7 @@ describe("handleFetch", () => {
 		const tools = (await (await handleFetch(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }, token), env, MORNING, keys)).json()) as {
 			result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] };
 		};
-		expect(tools.result.tools.map((t) => t.name)).toEqual(["morning", "activities"]);
+		expect(tools.result.tools.map((t) => t.name)).toEqual(["morning", "activities", "events"]);
 		expect(tools.result.tools.every((t) => t.annotations.readOnlyHint)).toBe(true);
 
 		const notice = await handleFetch(rpc({ jsonrpc: "2.0", method: "notifications/initialized" }, token), env, MORNING, keys);
@@ -437,5 +455,26 @@ describe("handleFetch", () => {
 
 		const bad = (await (await handleFetch(rpc(call("activities", { days: 0 }), token), env, MORNING, keys)).json()) as ToolResponse;
 		expect(bad.result.isError).toBe(true);
+	});
+
+	it("/mcp の events は直近のできごとに 1 文を付け、最後に乗った日からの日数を返す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.events.set("2026-01-02|hrv_low", { date: "2026-01-02", row: JSON.stringify({ date: "2026-01-02", kind: "hrv_low", value: 10, usual: 20, streak: 1 }) });
+		db.events.set("2026-01-09|hrv_low", {
+			date: "2026-01-09",
+			row: JSON.stringify({ date: "2026-01-09", kind: "hrv_low", value: 10.4, usual: 20, streak: 3 }),
+		});
+		db.activities.set("a1", { date: "2026-01-06", row: JSON.stringify({ activity_id: "a1", type: "VirtualRide" }) });
+		db.activities.set("a2", { date: "2026-01-08", row: JSON.stringify({ activity_id: "a2", type: "Run" }) });
+		const { keys, token } = await signer();
+
+		const res = (await (await handleFetch(rpc(call("events"), token), env, MORNING, keys)).json()) as ToolResponse;
+		expect(res.result.structuredContent).toEqual({
+			today: "2026-01-10",
+			last_ride: "2026-01-06",
+			days_since_ride: 4,
+			events: [{ date: "2026-01-09", kind: "hrv_low", value: 10.4, usual: 20, streak: 3, text: "HRV 10 ms で低め。ふだんは 20 ms（3 日続けて）" }],
+		});
 	});
 });

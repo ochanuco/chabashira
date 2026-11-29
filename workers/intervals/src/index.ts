@@ -4,7 +4,17 @@ import { fetchGoogleAccessToken } from "./google.ts";
 import { type DateRange, type Activity, fetchActivities, fetchWellness, type Wellness } from "./intervals.ts";
 import type { JWTVerifyGetKey } from "jose";
 import { type AccessConfig, isAllowed } from "./access.ts";
-import { copyActivitiesToD1, copyToD1, getState, type MartConfig, rebuildActivitiesMart, rebuildMorningMart, setState } from "./mart.ts";
+import {
+	copyActivitiesToD1,
+	copyEventsToD1,
+	copyToD1,
+	getState,
+	type MartConfig,
+	rebuildActivitiesMart,
+	rebuildEventsMart,
+	rebuildMorningMart,
+	setState,
+} from "./mart.ts";
 import { handleMcp } from "./mcp.ts";
 import { morningMessage, postDiscord } from "./notify.ts";
 import { MORNING_PAGE } from "./page.ts";
@@ -158,9 +168,14 @@ async function refreshMart(env: Bindings, now: Date): Promise<void> {
 	await copyToD1(env.DB, await rebuildMorningMart(martConfig(env), now), now);
 }
 
-// 運動の mart は朝の見回り（Discord に送る前）では作らない。こちらが落ちても朝の体調は届く
+// 運動とできごとの mart は朝の見回り（Discord に送る前）では作らない。こちらが落ちても朝の体調は届く
 async function refreshActivities(env: Bindings, now: Date): Promise<void> {
 	await copyActivitiesToD1(env.DB, await rebuildActivitiesMart(martConfig(env), now));
+}
+
+// morning と activities の mart から作るので、その 2 つの後に作る
+async function refreshEvents(env: Bindings, now: Date): Promise<void> {
+	await copyEventsToD1(env.DB, await rebuildEventsMart(martConfig(env), now));
 }
 
 // 12 時: 直近 14 日を取り直し、mart を作り直して D1 に写す。結果を Gatus に送る
@@ -172,6 +187,7 @@ export async function run(env: Bindings, now: Date = new Date()): Promise<void> 
 		for (const [name, refresh] of [
 			["mart", refreshMart],
 			["activities", refreshActivities],
+			["events", refreshEvents],
 		] as const) {
 			try {
 				await refresh(env, now);

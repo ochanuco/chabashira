@@ -1,7 +1,8 @@
-// Worker が使う文だけを解する D1 の代わり。morning・activities・state を Map で持つ
+// Worker が使う文だけを解する D1 の代わり。morning・activities・events・state を Map で持つ
 export class FakeD1 {
 	morning = new Map<string, string>();
 	activities = new Map<string, { date: string; row: string }>();
+	events = new Map<string, { date: string; row: string }>();
 	state = new Map<string, string>();
 	batches = 0;
 
@@ -13,12 +14,14 @@ export class FakeD1 {
 		this.batches++;
 		const morning = new Map(this.morning);
 		const activities = new Map(this.activities);
+		const events = new Map(this.events);
 		const state = new Map(this.state);
 		try {
 			for (const s of statements) s.apply();
 		} catch (err) {
 			this.morning = morning;
 			this.activities = activities;
+			this.events = events;
 			this.state = state;
 			throw err;
 		}
@@ -61,6 +64,31 @@ class FakeStatement {
 				.filter(([, a]) => a.date >= String(p[0]))
 				.sort(([ia, a], [ib, b]) => a.date.localeCompare(b.date) || ia.localeCompare(ib))
 				.map(([, a]) => ({ row: a.row }));
+		}
+		if (sql === "DELETE FROM events") {
+			this.db.events.clear();
+			return;
+		}
+		if (sql.startsWith("INSERT INTO events")) {
+			for (let i = 0; i < p.length; i += 3) {
+				const key = `${p[i]}|${p[i + 1]}`;
+				if (this.db.events.has(key)) throw new Error("UNIQUE constraint failed: events.date, events.kind");
+				this.db.events.set(key, { date: String(p[i]), row: String(p[i + 2]) });
+			}
+			return;
+		}
+		if (sql.startsWith("SELECT row FROM events")) {
+			return [...this.db.events.entries()]
+				.filter(([, e]) => e.date >= String(p[0]))
+				.sort(([a], [b]) => a.localeCompare(b))
+				.map(([, e]) => ({ row: e.row }));
+		}
+		if (sql.startsWith("SELECT MAX(date) AS date FROM activities")) {
+			const dates = [...this.db.activities.values()]
+				.filter((a) => ["Ride", "VirtualRide"].includes(String((JSON.parse(a.row) as { type?: unknown }).type)))
+				.map((a) => a.date)
+				.sort();
+			return dates.at(-1) ?? null;
 		}
 		if (sql.startsWith("INSERT INTO state")) {
 			this.db.state.set(String(p[0]), String(p[1]));

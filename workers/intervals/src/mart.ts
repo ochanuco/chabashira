@@ -1,13 +1,14 @@
 import { runQuery } from "./bigquery.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
 import { buildActivitiesMart, readActivitiesMart } from "./sql/activities.ts";
+import { buildEventsMart, readEventsMart } from "./sql/events.ts";
 import { buildMorningMart, readMorningMart } from "./sql/morning.ts";
 
 export type MartConfig = { serviceAccountKey: string; projectId: string; location: string };
 
-// D1 は 1 文に 100 個までしか値を束縛できない。morning は 1 行 2 個、activities は 3 個
+// D1 は 1 文に 100 個までしか値を束縛できない。morning は 1 行 2 個、activities と events は 3 個
 const MORNING_ROWS_PER_INSERT = 50;
-const ACTIVITY_ROWS_PER_INSERT = 33;
+const THREE_COLUMN_ROWS_PER_INSERT = 33;
 
 export async function rebuildMorningMart(config: MartConfig, now: Date): Promise<string[]> {
 	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
@@ -19,6 +20,12 @@ export async function rebuildActivitiesMart(config: MartConfig, now: Date): Prom
 	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
 	await runQuery(token, config.projectId, config.location, buildActivitiesMart);
 	return runQuery(token, config.projectId, config.location, readActivitiesMart);
+}
+
+export async function rebuildEventsMart(config: MartConfig, now: Date): Promise<string[]> {
+	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
+	await runQuery(token, config.projectId, config.location, buildEventsMart);
+	return runQuery(token, config.projectId, config.location, readEventsMart);
 }
 
 function field(row: string, key: string): string {
@@ -48,12 +55,25 @@ export async function copyToD1(db: D1Database, rows: string[], now: Date): Promi
 
 export async function copyActivitiesToD1(db: D1Database, rows: string[]): Promise<void> {
 	const statements: D1PreparedStatement[] = [db.prepare("DELETE FROM activities")];
-	for (let i = 0; i < rows.length; i += ACTIVITY_ROWS_PER_INSERT) {
-		const chunk = rows.slice(i, i + ACTIVITY_ROWS_PER_INSERT);
+	for (let i = 0; i < rows.length; i += THREE_COLUMN_ROWS_PER_INSERT) {
+		const chunk = rows.slice(i, i + THREE_COLUMN_ROWS_PER_INSERT);
 		statements.push(
 			db
 				.prepare(`INSERT INTO activities (id, date, row) VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}`)
 				.bind(...chunk.flatMap((row) => [field(row, "activity_id"), martDate(row), row])),
+		);
+	}
+	await db.batch(statements);
+}
+
+export async function copyEventsToD1(db: D1Database, rows: string[]): Promise<void> {
+	const statements: D1PreparedStatement[] = [db.prepare("DELETE FROM events")];
+	for (let i = 0; i < rows.length; i += THREE_COLUMN_ROWS_PER_INSERT) {
+		const chunk = rows.slice(i, i + THREE_COLUMN_ROWS_PER_INSERT);
+		statements.push(
+			db
+				.prepare(`INSERT INTO events (date, kind, row) VALUES ${chunk.map(() => "(?, ?, ?)").join(", ")}`)
+				.bind(...chunk.flatMap((row) => [martDate(row), field(row, "kind"), row])),
 		);
 	}
 	await db.batch(statements);

@@ -91,3 +91,34 @@ resource "google_bigquery_table_iam_member" "ingest_lifelog_stg_activities" {
   role       = "roles/bigquery.dataViewer"
   member     = local.ingest_member
 }
+
+resource "google_bigquery_table" "lifelog_stg_steps" {
+  dataset_id          = google_bigquery_dataset.lifelog_stg.dataset_id
+  table_id            = "steps"
+  deletion_protection = false
+
+  view {
+    query          = templatefile("${path.module}/sql/lifelog_stg_steps.sql", { project_id = var.project_id })
+    use_legacy_sql = false
+  }
+
+  depends_on = [google_bigquery_table.chanoma_events]
+}
+
+# sleep と同じく、ingest の SA には chanoma_raw を読ませず、この view を authorized view にする
+resource "google_bigquery_dataset_access" "chanoma_raw_lifelog_stg_steps" {
+  dataset_id = google_bigquery_dataset.chanoma_raw.dataset_id
+
+  view {
+    project_id = google_bigquery_table.lifelog_stg_steps.project
+    dataset_id = google_bigquery_table.lifelog_stg_steps.dataset_id
+    table_id   = google_bigquery_table.lifelog_stg_steps.table_id
+  }
+}
+
+resource "google_bigquery_table_iam_member" "ingest_lifelog_stg_steps" {
+  dataset_id = google_bigquery_table.lifelog_stg_steps.dataset_id
+  table_id   = google_bigquery_table.lifelog_stg_steps.table_id
+  role       = "roles/bigquery.dataViewer"
+  member     = local.ingest_member
+}
