@@ -16,7 +16,7 @@
 | 置き場所 | 中身 |
 |---|---|
 | `infra/envs/prod/` | Pub/Sub のトピック・サブスクリプション、BigQuery の dataset・表・stg の view・権限（OpenTofu）。view の SQL は `sql/` |
-| `workers/intervals/` | intervals.icu を読む Cloudflare Worker。5:00〜10:50（JST）の 10 分ごとに今朝の wellness がそろったかを見て、そろったら今日の分を raw に書き、mart を作り直して D1 に写す。12 時に直近 14 日を取り直し、mart も作り直す。12 時の結果は Gatus の `chabashira_intervals` に送る。`lifelog.chanu.co` でページ（`/view/`）と JSON（`/api/`）を配る |
+| `workers/intervals/` | intervals.icu を読む Cloudflare Worker。5:00〜10:50（JST）の 10 分ごとに今朝の wellness がそろったかを見て、そろったら今日の分を raw に書き、mart を作り直して D1 に写し、Discord の「朝の体調」に送る。11 時までにそろわなかった日は、届いた分だけで同じことをして送る。12 時に直近 14 日を取り直し、mart も作り直す。12 時の結果は Gatus の `chabashira_intervals` に送る。`lifelog.chanu.co` でページ（`/view/`）と JSON（`/api/`）を配る |
 | `docs/adr/` | 判断の記録 |
 
 ## 動かし方

@@ -13,14 +13,15 @@
 		}
 	],
 	"triggers": {
-		// 5:00〜10:50 JST の 10 分ごとに今朝の wellness がそろったかを見る。12 時（JST）に直近 14 日を取り直す
-		"crons": ["*/10 20-23,0-1 * * *", "0 3 * * *"]
+		// 5:00〜10:50 JST の 10 分ごとに今朝の wellness がそろったかを見る。11 時にそろわなかった日を送る。12 時（JST）に直近 14 日を取り直す
+		"crons": ["*/10 20-23,0-1 * * *", "0 2 * * *", "0 3 * * *"]
 	},
 	"vars": {
 		"GCP_PROJECT_ID": "chanuco",
 		"BQ_LOCATION": "asia-northeast1",
 		"GATUS_URL": "https://status.chanu.co",
 		"GATUS_ENDPOINT_KEY": "chabashira_intervals",
+		"MORNING_URL": "https://lifelog.chanu.co/view/morning",
 		"ACCESS_TEAM_DOMAIN": "chanuco.cloudflareaccess.com",
 		// chabatake の output lifelog_access_aud
 		"ACCESS_AUD": "d3fe8b8c97635a0a62a72994163bf14c46caf3c6a399754ab91a004cef8baac4"
