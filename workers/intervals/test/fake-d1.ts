@@ -95,6 +95,7 @@ class FakeStatement {
 			return;
 		}
 		if (sql.startsWith("SELECT value FROM state")) return this.db.state.get(String(p[0])) ?? null;
+		if (sql === "SELECT row FROM morning WHERE date = ?") return this.db.morning.get(String(p[0])) ?? null;
 		if (sql.startsWith("SELECT row FROM morning")) {
 			return [...this.db.morning.entries()]
 				.filter(([date]) => date >= String(p[0]))
