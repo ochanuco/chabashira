@@ -272,6 +272,30 @@ describe("pollMorning", () => {
 		expect(calls).toEqual([]);
 	});
 
+	it("済んだ日でも、入眠と起床の時刻が届いていなければ mart を作り直す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.state.set(MORNING_READY, "2026-01-10");
+		db.morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", sleep_secs: 3, sleep_start: null }));
+		const filled = { date: "2026-01-10", sleep_secs: 3, sleep_start: "2026-01-09T14:00:00Z" };
+		const calls = mockFetch({ martRows: [filled] });
+		expect(await pollMorning(env, MORNING)).toBe("already");
+		expect(calls.some((c) => c.url.startsWith("https://intervals.icu/"))).toBe(false);
+		expect(queries(calls)[0]).toContain("CREATE OR REPLACE TABLE lifelog_mart.morning");
+		expect(JSON.parse(db.morning.get("2026-01-10") ?? "{}")).toEqual(filled);
+		expect(posted(calls)).toEqual([]);
+	});
+
+	it("済んだ日に時刻がそろっていれば何も呼ばない", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.state.set(MORNING_READY, "2026-01-10");
+		db.morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", sleep_secs: 3, sleep_start: "2026-01-09T14:00:00Z" }));
+		const calls = mockFetch({});
+		expect(await pollMorning(env, MORNING)).toBe("already");
+		expect(calls).toEqual([]);
+	});
+
 	it("mart を写せなかったら済んだ印を付けず、次の回がやり直す", async () => {
 		const env = await makeEnv();
 		mockFetch({ wellness: Response.json([complete]), queryFails: true });

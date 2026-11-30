@@ -223,7 +223,10 @@ export type PollResult = "already" | "waiting" | "ready" | "incomplete";
 // そろうまでは何も書かない。済んだ印は送った後に付けるので、途中で落ちたら次の回がやり直す
 export async function pollMorning(env: Bindings, now: Date = new Date()): Promise<PollResult> {
 	const today = jstDate(now);
-	if ((await getState(env.DB, MORNING_READY)) === today) return "already";
+	if ((await getState(env.DB, MORNING_READY)) === today) {
+		await refillSleepTimes(env, today, now);
+		return "already";
+	}
 
 	const creds = credentials(env);
 	const wellness = await fetchWellness(creds.intervalsApiKey, { oldest: today, newest: today });
@@ -239,7 +242,10 @@ export async function pollMorning(env: Bindings, now: Date = new Date()): Promis
 // 11 時: そろわないまま見回りが終わった日は、届いた分だけで mart を作り直して送る。何も届いていなくても送る（時計を着けずに寝た日が分かる）
 export async function finishMorning(env: Bindings, now: Date = new Date()): Promise<PollResult> {
 	const today = jstDate(now);
-	if ((await getState(env.DB, MORNING_READY)) === today) return "already";
+	if ((await getState(env.DB, MORNING_READY)) === today) {
+		await refillSleepTimes(env, today, now);
+		return "already";
+	}
 
 	const creds = credentials(env);
 	const wellness = await fetchWellness(creds.intervalsApiKey, { oldest: today, newest: today });
@@ -250,6 +256,15 @@ export async function finishMorning(env: Bindings, now: Date = new Date()): Prom
 	await notifyMorning(env, today, true);
 	await setState(env.DB, MORNING_READY, today).run();
 	return "incomplete";
+}
+
+// 入眠と起床の時刻は Home Assistant から intervals.icu の数字より遅れて届くことがあるので、送った後も届くまで mart を作り直す
+async function refillSleepTimes(env: Bindings, today: string, now: Date): Promise<void> {
+	const row = await env.DB.prepare("SELECT row FROM morning WHERE date = ?").bind(today).first<string>("row");
+	if (row === null) return;
+	const parsed = JSON.parse(row) as Record<string, unknown>;
+	if (typeof parsed.sleep_secs !== "number" || parsed.sleep_start != null) return;
+	await refreshMart(env, now);
 }
 
 async function notifyMorning(env: Bindings, today: string, incomplete: boolean): Promise<void> {
