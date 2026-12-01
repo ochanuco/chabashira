@@ -9,14 +9,14 @@
 
 | 主語 | stg | mart |
 |---|---|---|
-| 自分 | `lifelog_stg.wellness`（intervals.icu の wellness を 1 日 1 行にした view）、`lifelog_stg.sleep`（HA の睡眠を起床の日で 1 日 1 行にした view。`chanoma_raw` の authorized view）、`lifelog_stg.activities`（intervals.icu の activity を 1 件 1 行にした view。数字と種類だけ）、`lifelog_stg.steps`（HA の歩数を 1 日 1 行にした view。`chanoma_raw` の authorized view） | `lifelog_mart.morning`、`lifelog_mart.activities`、`lifelog_mart.events`（ふだんと違った日のできごと）。Worker が作り直して D1 に写す。morning は https://lifelog.chanu.co/view/morning で見せ、どれも MCP で読める |
+| 自分 | `lifelog_stg.wellness`（intervals.icu の wellness を 1 日 1 行にした view）、`lifelog_stg.sleep`（HA の睡眠を起床の日で 1 日 1 行にした view。`chanoma_raw` の authorized view）、`lifelog_stg.activities`（intervals.icu の activity を 1 件 1 行にした view。数字と種類だけ）、`lifelog_stg.steps`（HA の歩数を 1 日 1 行にした view。`chanoma_raw` の authorized view） | `lifelog_mart.morning`、`lifelog_mart.activities`、`lifelog_mart.events`（ふだんと違った日のできごと）。Worker が作り直して D1 に写す。morning は Access で守ったページ（`/view/morning`）で見せ、どれも MCP で読める |
 
 ## 構成
 
 | 置き場所 | 中身 |
 |---|---|
 | `infra/envs/prod/` | Pub/Sub のトピック・サブスクリプション、BigQuery の dataset・表・stg の view・権限（OpenTofu）。view の SQL は `sql/` |
-| `workers/intervals/` | intervals.icu を読む Cloudflare Worker。5:00〜10:50（JST）の 10 分ごとに今朝の wellness がそろったかを見て、そろったら今日の分を raw に書き、mart を作り直して D1 に写し、Discord の「朝の体調」に送る。11 時までにそろわなかった日は、届いた分だけで同じことをして送る。12 時に直近 14 日を取り直し、運動とできごとの mart を含めて作り直す。12 時の結果は Gatus の `chabashira_intervals` に送る。`lifelog.chanu.co` でページ（`/view/`）と JSON（`/api/`）を配り、`/mcp` で朝の体調・運動・できごとを読む MCP の道具を出す |
+| `workers/intervals/` | intervals.icu を読む Cloudflare Worker。5:00〜10:50（JST）の 10 分ごとに今朝の wellness がそろったかを見て、そろったら今日の分を raw に書き、mart を作り直して D1 に写し、Discord の「朝の体調」に送る。11 時までにそろわなかった日は、届いた分だけで同じことをして送る。12 時に直近 14 日を取り直し、運動とできごとの mart を含めて作り直す。12 時の結果は Gatus の `chabashira_intervals` に送る。Access で守ったカスタムドメインでページ（`/view/`）と JSON（`/api/`）を配り、`/mcp` で朝の体調・運動・できごとを読む MCP の道具を出す |
 | `docs/adr/` | 判断の記録 |
 
 ## 動かし方
