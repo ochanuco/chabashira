@@ -19,3 +19,8 @@ jobs:
     with:
       working-directory: workers/intervals
       run: pnpm run typecheck && pnpm test && pnpm run build
+  x-shadowban:
+    uses: ochanuco/.github/.github/workflows/pnpm.yml@ddb8e656d5e975d255c122b0090df4efcb7a5cae # v1.8.0
+    with:
+      working-directory: workers/x-shadowban
+      run: pnpm run typecheck && pnpm test && pnpm run build

@@ -1,0 +1,45 @@
+name: deploy-x-shadowban
+run-name: deploy chabashira-x-shadowban @ ${{ inputs.ref || github.sha }}
+
+# main への push で x-shadowban の Worker を本番に出す。deploy-plan は前回の SHA をこの workflow の成功 run から読むので、
+# intervals の deploy.yml とは分けている。BigQuery の表は deploy.yml の infra が apply する。手動実行はロールバック用
+on:
+  push:
+    branches: [main]
+    paths:
+      - workers/x-shadowban/**
+      - .github/deploy/x-shadowban.env.op
+      - .github/workflows/deploy-x-shadowban.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: デプロイする ref（main、または main 上のコミット SHA。古い SHA はロールバック）
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-x-shadowban-production
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    uses: ochanuco/.github/.github/workflows/deploy-plan.yml@ddb8e656d5e975d255c122b0090df4efcb7a5cae # v1.8.0
+    permissions:
+      contents: read
+      actions: read
+    with:
+      ref: ${{ inputs.ref || 'main' }}
+      approval-environment: production-approval
+  deploy:
+    needs: plan
+    uses: ochanuco/.github/.github/workflows/deploy.yml@ddb8e656d5e975d255c122b0090df4efcb7a5cae # v1.8.0
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      approval-environment: ${{ needs.plan.outputs.approval-environment }}
+      op-env-file: .github/deploy/x-shadowban.env.op
+      working-directory: workers/x-shadowban
+      run: scripts/deploy.sh production
+    secrets: inherit
