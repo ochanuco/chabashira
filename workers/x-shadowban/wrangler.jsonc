@@ -5,7 +5,7 @@
 	"compatibility_date": "2026-10-01",
 	"workers_dev": false,
 	"preview_urls": false,
-	// 入口は持たない。cron で動くだけ。CHATSUMI_URL は公開 repo に書かず、secret として deploy.sh が反映する（参照先は .github/deploy/x-shadowban.env.op）
+	// 入口は持たない。cron で動くだけ。CHATSUMI_URL と GATUS_URL は公開 repo に書かず、secret として deploy.sh が反映する（参照先は .github/deploy/x-shadowban.env.op）
 	"triggers": {
 		// 15 分ごとに起き、観測するかは Worker が決める（最新のポストが新しいうちは 15 分、ほかは 1 時間おき）
 		"crons": ["*/15 * * * *"]
@@ -14,7 +14,8 @@
 		"GCP_PROJECT_ID": "chanuco",
 		"BQ_LOCATION": "asia-northeast1",
 		// 最新のポストが投稿からこの時間のうちは、15 分おきに見る
-		"ACTIVE_WINDOW_MINUTES": "180"
+		"ACTIVE_WINDOW_MINUTES": "180",
+		"GATUS_ENDPOINT_KEY": "chabashira_x-shadowban"
 	},
 	// 見張るアカウントと、ポストごとの前回の判定
 	"d1_databases": [

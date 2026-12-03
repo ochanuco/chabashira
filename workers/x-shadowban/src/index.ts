@@ -1,6 +1,7 @@
 import { insertRows, runQuery } from "./bigquery.ts";
 import { checkShadowban } from "./chatsumi.ts";
 import { diff } from "./diff.ts";
+import { pushGatus } from "./gatus.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
 import { changeMessage, firstMessage, postDiscord } from "./notify.ts";
 import { isDue } from "./schedule.ts";
@@ -17,6 +18,11 @@ export type Bindings = {
 	CF_ACCESS_CLIENT_ID: string;
 	CF_ACCESS_CLIENT_SECRET: string;
 	DISCORD_WEBHOOK_URL: string;
+	GATUS_URL: string;
+	GATUS_ENDPOINT_KEY: string;
+	GATUS_TOKEN: string;
+	GATUS_ACCESS_CLIENT_ID: string;
+	GATUS_ACCESS_CLIENT_SECRET: string;
 };
 
 const RAW_DATASET = "x_shadowban_raw";
@@ -46,14 +52,32 @@ export async function run(env: Bindings, now: Date): Promise<ObserveResult[]> {
 	}
 	const jstHour = (now.getUTCHours() + 9) % 24;
 	const daily = jstHour === DAILY_REBUILD_HOUR_JST && now.getUTCMinutes() < 15;
+	const errors = results.flatMap((r) => (r.record.error === null ? [] : [`${r.record.screen_name}: ${r.record.error}`]));
 	if (daily || results.some((r) => r.rebuild)) {
 		try {
 			await rebuildMarts(env, now);
 		} catch (err) {
 			console.error("mart rebuild failed", err);
+			errors.push(`mart: ${err instanceof Error ? err.message : String(err)}`);
 		}
 	}
+	// 観測した回だけ送る。間隔が来ずに何もしなかった回は送らず、Gatus の heartbeat が途切れで止まったことを拾う
+	if (results.length > 0) await report(env, now, errors);
 	return results;
+}
+
+async function report(env: Bindings, now: Date, errors: string[]): Promise<void> {
+	try {
+		await pushGatus(
+			env.GATUS_URL,
+			env.GATUS_ENDPOINT_KEY,
+			env.GATUS_TOKEN,
+			{ clientId: env.GATUS_ACCESS_CLIENT_ID, clientSecret: env.GATUS_ACCESS_CLIENT_SECRET },
+			{ success: errors.length === 0, error: errors.join("; ") || undefined, durationMs: Date.now() - now.getTime() },
+		);
+	} catch (err) {
+		console.error("Gatus push failed", err);
+	}
 }
 
 function latest(target: Target): Date | null {
