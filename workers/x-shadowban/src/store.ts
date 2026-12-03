@@ -3,6 +3,7 @@ import type { AccountFlags, Verdict } from "./types.ts";
 
 export type Target = {
 	screenName: string;
+	discordUserId: string | null;
 	lastAttemptAt: Date | null;
 	observedAt: Date | null;
 	newestPostedAt: Date | null;
@@ -13,13 +14,14 @@ const date = (value: unknown): Date | null => (typeof value === "string" ? new D
 export async function listTargets(db: D1Database): Promise<Target[]> {
 	const { results } = await db
 		.prepare(
-			`SELECT t.screen_name, t.last_attempt_at, a.observed_at, a.newest_posted_at
+			`SELECT t.screen_name, t.discord_user_id, t.last_attempt_at, a.observed_at, a.newest_posted_at
 			 FROM targets AS t LEFT JOIN accounts AS a ON a.screen_name = t.screen_name
 			 WHERE t.enabled = 1 ORDER BY t.screen_name`,
 		)
 		.all<Record<string, unknown>>();
 	return results.map((r) => ({
 		screenName: String(r.screen_name),
+		discordUserId: typeof r.discord_user_id === "string" && r.discord_user_id !== "" ? r.discord_user_id : null,
 		lastAttemptAt: date(r.last_attempt_at),
 		observedAt: date(r.observed_at),
 		newestPostedAt: date(r.newest_posted_at),

@@ -48,7 +48,7 @@ export async function run(env: Bindings, now: Date): Promise<ObserveResult[]> {
 	const results: ObserveResult[] = [];
 	for (const target of await listTargets(env.DB)) {
 		if (!isDue({ lastAt: latest(target), newestPostedAt: target.newestPostedAt }, now, activeWindowMs)) continue;
-		results.push(await observe(env, target.screenName, now));
+		results.push(await observe(env, target, now));
 	}
 	const jstHour = (now.getUTCHours() + 9) % 24;
 	const daily = jstHour === DAILY_REBUILD_HOUR_JST && now.getUTCMinutes() < 15;
@@ -89,7 +89,8 @@ function latest(target: Target): Date | null {
  * 1 つのアカウントを観測する。raw に書いてから比べて知らせ、最後に D1 の前回の判定を書き換える。
  * 途中で失敗したら D1 は前のままなので、次の回で同じ変化をもう一度知らせる（知らせ損ねるより重なるほうを選ぶ）
  */
-export async function observe(env: Bindings, screenName: string, now: Date): Promise<ObserveResult> {
+export async function observe(env: Bindings, target: Target, now: Date): Promise<ObserveResult> {
+	const { screenName } = target;
 	const runId = crypto.randomUUID();
 	const record: RunRecord = {
 		run_id: runId,
@@ -121,7 +122,7 @@ export async function observe(env: Bindings, screenName: string, now: Date): Pro
 		]);
 
 		const d = diff(await loadPrevious(env.DB, screenName), report, now);
-		const message = d.first ? firstMessage(report) : changeMessage(screenName, d.postChanges, d.accountChanges);
+		const message = d.first ? firstMessage(target, report) : changeMessage(target, d.postChanges, d.accountChanges);
 		if (message) await postDiscord(env.DISCORD_WEBHOOK_URL, message);
 		await saveObservation(env.DB, screenName, report.account, d.newestPostedAt, d.observed, now);
 

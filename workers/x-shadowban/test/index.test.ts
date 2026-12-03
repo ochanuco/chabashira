@@ -48,7 +48,7 @@ function mockFetch() {
 		calls,
 		state,
 		respond,
-		discord: () => calls.filter((c) => c.url === "https://discord.example/webhook").map((c) => (c.body as { content: string }).content),
+		discord: () => calls.filter((c) => c.url === "https://discord.example/webhook").map((c) => JSON.stringify(c.body)),
 		inserted: (table: string) =>
 			calls
 				.filter((c) => c.url.endsWith(`/${table}/insertAll`))
@@ -121,7 +121,7 @@ describe("run", () => {
 		f.respond(report([post(A, "search_excluded")]));
 		const [result] = await run(env, new Date("2026-12-03T06:15:00Z"));
 		expect(result?.record).toMatchObject({ status: "ok", changes: 1 });
-		expect(f.discord()).toEqual([expect.stringContaining("検索OK → 検索除外")]);
+		expect(f.discord()).toEqual([expect.stringContaining(`(into)    ${A} 検索除外`)]);
 	});
 
 	it("chatsumi が失敗したら知らせず、前回の判定を残し、試した時刻で次を遅らせる", async () => {
@@ -152,7 +152,17 @@ describe("run", () => {
 		f.reset();
 		f.state.discord = () => new Response(null, { status: 204 });
 		await run(env, new Date("2026-12-03T06:30:00Z"));
-		expect(f.discord()).toEqual([expect.stringContaining("検索OK → 検索除外")]);
+		expect(f.discord()).toEqual([expect.stringContaining(`(into)    ${A} 検索除外`)]);
+	});
+
+	it("D1 に Discord のユーザーがあればメンションする", async () => {
+		await env.DB.prepare("UPDATE targets SET discord_user_id = ?").bind("100").run();
+		f.respond(report([post(A, "search_ok")]));
+		await run(env, new Date("2026-12-03T06:00:00Z"));
+		expect(f.calls.find((c) => c.url === "https://discord.example/webhook")?.body).toMatchObject({
+			content: "<@100> ID: example_user 🟢",
+			allowed_mentions: { parse: [], users: ["100"] },
+		});
 	});
 
 	it("止めたアカウントは観測しない", async () => {
