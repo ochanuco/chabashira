@@ -18,7 +18,7 @@
 |---|---|
 | `infra/envs/prod/` | Pub/Sub のトピック・サブスクリプション、BigQuery の dataset・表・stg の view・権限（OpenTofu）。view の SQL は `sql/` |
 | `workers/intervals/` | intervals.icu を読む Cloudflare Worker。5:00〜10:50（JST）の 10 分ごとに今朝の wellness がそろったかを見て、そろったら今日の分を raw に書き、mart を作り直して D1 に写し、Discord の「朝の体調」に送る。11 時までにそろわなかった日は、届いた分だけで同じことをして送る。12 時に直近 14 日を取り直し、運動とできごとの mart を含めて作り直す。12 時の結果は Gatus の `chabashira_intervals` に送る。Access で守ったカスタムドメインでページ（`/view/`）と JSON（`/api/`）を配り、`/mcp` で朝の体調・運動・できごとを読む MCP の道具を出す |
-| `workers/x-shadowban/` | X のアカウントのシャドウバンの判定と、直近 20 件のポストごとの検索除外の判定を見張る Cloudflare Worker。15 分ごとに起き、最新のポストから 3 時間（`ACTIVE_WINDOW_MINUTES`）は 15 分おき、それ以外は 1 時間おきに chatsumi を呼ぶ。応答を raw に書き、D1 の前回の判定と比べ、変わったポストとアカウントの判定（初めて見て検索除外だったポストを含む）を Discord の「シャドウバン」に送る。変化があった回と毎日 4 時（JST）に、判定が変わった時刻の mart を作り直す |
+| `workers/x-shadowban/` | X のアカウントのシャドウバンの判定と、直近 20 件のポストごとの検索除外の判定を見張る Cloudflare Worker。15 分ごとに起き、最新のポストから 3 時間（`ACTIVE_WINDOW_MINUTES`）は 15 分おき、それ以外は 1 時間おきに chatsumi を呼ぶ。応答を raw に書き、D1 の前回の判定と比べ、変わったポストとアカウントの判定（初めて見て検索除外だったポストを含む）を Discord の「シャドウバン」に送る。変化があった回と毎日 4 時（JST）に、判定が変わった時刻の mart を作り直す。観測した回の成否は Gatus の `chabashira_x-shadowban` に送る |
 | `docs/adr/` | 判断の記録 |
 
 ## 動かし方

@@ -38,6 +38,7 @@ function mockFetch() {
 		if (url.endsWith("/insertAll")) return new Response(JSON.stringify({}));
 		if (url.endsWith("/queries")) return new Response(JSON.stringify({ jobComplete: true, rows: [] }));
 		if (url === "https://discord.example/webhook") return state.discord();
+		if (url.startsWith("https://gatus.example/")) return new Response(null, { status: 200 });
 		throw new Error(`unexpected fetch ${url}`);
 	});
 	const respond = (r: Report) => {
@@ -53,6 +54,10 @@ function mockFetch() {
 				.filter((c) => c.url.endsWith(`/${table}/insertAll`))
 				.flatMap((c) => (c.body as { rows: { json: Record<string, unknown> }[] }).rows.map((r) => r.json)),
 		queries: () => calls.filter((c) => c.url.endsWith("/queries")).length,
+		gatus: () =>
+			calls
+				.filter((c) => c.url.startsWith("https://gatus.example/"))
+				.map((c) => Object.fromEntries(new URL(c.url).searchParams)),
 		reset: () => calls.splice(0),
 	};
 }
@@ -72,6 +77,11 @@ describe("run", () => {
 			CF_ACCESS_CLIENT_ID: "id",
 			CF_ACCESS_CLIENT_SECRET: "secret",
 			DISCORD_WEBHOOK_URL: "https://discord.example/webhook",
+			GATUS_URL: "https://gatus.example",
+			GATUS_ENDPOINT_KEY: "example_x-shadowban",
+			GATUS_TOKEN: "gatus-token",
+			GATUS_ACCESS_CLIENT_ID: "gatus-id",
+			GATUS_ACCESS_CLIENT_SECRET: "gatus-secret",
 		};
 		await env.DB.prepare("INSERT INTO targets (screen_name, added_at) VALUES (?, ?)").bind("example_user", "2026-12-01T00:00:00Z").run();
 		f = mockFetch();
@@ -91,6 +101,7 @@ describe("run", () => {
 		expect(JSON.parse(String(raw?.item)).posts[0].id).toBe(A);
 		expect(f.inserted("runs")).toMatchObject([{ status: "ok" }]);
 		expect(f.queries()).toBe(2);
+		expect(f.gatus()).toMatchObject([{ success: "true" }]);
 		const stored = await env.DB.prepare("SELECT tweet_id, verdict FROM posts ORDER BY tweet_id").all();
 		expect(stored.results).toEqual([
 			{ tweet_id: B, verdict: "search_ok" },
@@ -103,7 +114,7 @@ describe("run", () => {
 		await run(env, new Date("2026-12-03T06:00:00Z"));
 		f.reset();
 
-		// 最新のポストが 1 時間前なので 15 分おき。10 分後は見ない
+		// 最新のポストが 1 時間前なので 15 分おき。10 分後は見ず、Gatus にも送らない
 		expect(await run(env, new Date("2026-12-03T06:10:00Z"))).toEqual([]);
 		expect(f.calls).toEqual([]);
 
@@ -123,6 +134,7 @@ describe("run", () => {
 		expect(result?.record).toMatchObject({ status: "error", error: "rate_limited: busy" });
 		expect(f.discord()).toEqual([]);
 		expect(f.inserted("runs")).toMatchObject([{ status: "error" }]);
+		expect(f.gatus()).toEqual([expect.objectContaining({ success: "false", error: "example_user: rate_limited: busy" })]);
 		expect(await run(env, new Date("2026-12-03T06:20:00Z"))).toEqual([]);
 		const stored = await env.DB.prepare("SELECT verdict FROM posts").first();
 		expect(stored).toEqual({ verdict: "search_ok" });
