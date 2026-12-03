@@ -44,8 +44,8 @@ const FLAG_LABELS: Partial<Record<keyof AccountFlags, string>> = {
 // 付いたら注意で済む判定。ほかは付いたら悪くなったとみなす
 const MILD_FLAGS: ReadonlySet<keyof AccountFlags> = new Set(["protected"]);
 
-// changedetection.io の通知と同じ書き方で、変わった行を code block に並べる
-type Line = { severity: Severity; text: string[]; link?: string };
+// 変わった行を GitHub の diff の書き方で並べる。前の値を -、後の値を + にする
+type Line = { severity: Severity; text: string[] };
 
 function jst(date: Date): string {
 	const d = new Date(date.getTime() + 9 * 3600_000);
@@ -53,8 +53,8 @@ function jst(date: Date): string {
 	return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
-function link(url: string, postedAt: Date | null): string {
-	return postedAt ? `${url}（${jst(postedAt)} の投稿）` : url;
+function post(url: string, postedAt: Date | null): string {
+	return postedAt ? `${url} (${jst(postedAt)})` : url;
 }
 
 const flag = (value: boolean) => (value ? "あり" : "なし");
@@ -67,17 +67,17 @@ function postSeverity(from: Verdict, to: Verdict): Severity {
 function accountLine(c: AccountChange): Line {
 	const label = FLAG_LABELS[c.key] ?? c.key;
 	const severity: Severity = !c.to ? "green" : MILD_FLAGS.has(c.key) ? "yellow" : "red";
-	return { severity, text: [`(changed) ${label}: ${flag(c.from)}`, `(into)    ${label}: ${flag(c.to)}`] };
+	return { severity, text: [`- ${label}: ${flag(c.from)}`, `+ ${label}: ${flag(c.to)}`] };
 }
 
 function postLine(c: PostChange): Line {
+	const target = post(c.url, c.postedAt);
 	if (c.kind === "born_excluded") {
-		return { severity: "yellow", text: [`(added) ${c.tweetId} ${VERDICT_LABELS[c.verdict]}`], link: link(c.url, c.postedAt) };
+		return { severity: "yellow", text: [`+ ${VERDICT_LABELS[c.verdict]} ${target}`] };
 	}
 	return {
 		severity: postSeverity(c.from, c.to),
-		text: [`(changed) ${c.tweetId} ${VERDICT_LABELS[c.from]}`, `(into)    ${c.tweetId} ${VERDICT_LABELS[c.to]}`],
-		link: link(c.url, c.postedAt),
+		text: [`- ${VERDICT_LABELS[c.from]} ${target}`, `+ ${VERDICT_LABELS[c.to]} ${target}`],
 	};
 }
 
@@ -85,10 +85,11 @@ function postLine(c: PostChange): Line {
 const MAX_DESCRIPTION = 4000;
 
 function description(lines: Line[]): string {
-	const body = ["```", "---", ...lines.flatMap((l) => l.text), "---", "```"].join("\n");
-	const links = lines.flatMap((l) => (l.link ? [l.link] : []));
-	const text = [body, ...links].join("\n");
-	return text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION - 1)}…` : text;
+	const open = "```diff\n";
+	const close = "\n```";
+	const body = lines.flatMap((l) => l.text).join("\n");
+	const room = MAX_DESCRIPTION - open.length - close.length;
+	return `${open}${body.length > room ? `${body.slice(0, room - 1)}…` : body}${close}`;
 }
 
 function message(to: Recipient, embeds: DiscordEmbed[], severity: Severity): DiscordMessage {
@@ -119,10 +120,8 @@ export function firstMessage(to: Recipient, report: Report): DiscordMessage {
 	const excluded = judged.filter((p) => EXCLUDED.has(p.verdict));
 	const flags = (Object.keys(FLAG_LABELS) as (keyof AccountFlags)[]).filter((key) => report.account[key] === true);
 	const lines: Line[] = [
-		...flags.map((key): Line => ({ severity: MILD_FLAGS.has(key) ? "yellow" : "red", text: [`(added) ${FLAG_LABELS[key]}: あり`] })),
-		...excluded.map(
-			(p): Line => ({ severity: "yellow", text: [`(added) ${p.id} ${VERDICT_LABELS[p.verdict]}`], link: p.url }),
-		),
+		...flags.map((key): Line => ({ severity: MILD_FLAGS.has(key) ? "yellow" : "red", text: [`+ ${FLAG_LABELS[key]}: あり`] })),
+		...excluded.map((p): Line => ({ severity: "yellow", text: [`+ ${VERDICT_LABELS[p.verdict]} ${p.url}`] })),
 	];
 	const severity = ORDER.find((s) => lines.some((l) => l.severity === s)) ?? "green";
 	const title = `見張りを始めた。直近 ${judged.length} 件のうち検索除外は ${excluded.length} 件`;

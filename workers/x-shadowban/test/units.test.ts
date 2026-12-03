@@ -144,17 +144,14 @@ describe("messages", () => {
 			["判定が良くなった", 0x57f287],
 		]);
 		expect(msg?.embeds[0]?.description.split("\n")).toEqual([
+			"```diff",
+			"- Search Ban: なし",
+			"+ Search Ban: あり",
+			`- 検索OK ${url(A)} (12/3 14:00)`,
+			`+ 検索除外 ${url(A)} (12/3 14:00)`,
 			"```",
-			"---",
-			"(changed) Search Ban: なし",
-			"(into)    Search Ban: あり",
-			`(changed) ${A} 検索OK`,
-			`(into)    ${A} 検索除外`,
-			"---",
-			"```",
-			`${url(A)}（12/3 14:00 の投稿）`,
 		]);
-		expect(msg?.embeds[1]?.description).toContain(`(added) ${B} 検索除外`);
+		expect(msg?.embeds[1]?.description).toContain(`+ 検索除外 ${url(B)}`);
 	});
 
 	it("色の分け方", () => {
@@ -185,13 +182,10 @@ describe("messages", () => {
 		expect(msg.content).toBe("<@100> ID: example_user 🔴");
 		expect(msg.embeds[0]?.title).toBe("見張りを始めた。直近 2 件のうち検索除外は 1 件");
 		expect(msg.embeds[0]?.description.split("\n")).toEqual([
+			"```diff",
+			"+ Ghost Ban: あり",
+			`+ 検索除外 ${url(A)}`,
 			"```",
-			"---",
-			"(added) Ghost Ban: あり",
-			`(added) ${A} 検索除外`,
-			"---",
-			"```",
-			url(A),
 		]);
 	});
 
