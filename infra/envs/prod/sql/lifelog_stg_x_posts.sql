@@ -7,7 +7,7 @@ SELECT
   JSON_VALUE(p, '$.url') AS url,
   JSON_VALUE(p, '$.type') AS type,
   SAFE_CAST(JSON_VALUE(p, '$.pinned') AS BOOL) AS pinned,
-  TIMESTAMP_MILLIS(DIV(CAST(JSON_VALUE(p, '$.id') AS INT64), 4194304) + 1288834974657) AS posted_at,
+  TIMESTAMP_MILLIS(DIV(SAFE_CAST(JSON_VALUE(p, '$.id') AS INT64), 4194304) + 1288834974657) AS posted_at,
   JSON_VALUE(p, '$.verdict') AS verdict,
   JSON_VALUE(p, '$.status') AS status
 FROM `${project_id}.x_shadowban_raw.observations` AS o,
