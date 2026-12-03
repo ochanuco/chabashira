@@ -4,6 +4,7 @@ import { diff, type Previous } from "../src/diff.ts";
 import { changeMessage, firstMessage } from "../src/notify.ts";
 import { isDue } from "../src/schedule.ts";
 import { postedAt } from "../src/snowflake.ts";
+import type { AccountFlags, Verdict } from "../src/types.ts";
 import { cleanAccount, post, report, tweetId } from "./helpers.ts";
 
 const NOW = new Date("2026-12-03T06:00:00Z");
@@ -121,37 +122,82 @@ describe("parseResponse", () => {
 });
 
 describe("messages", () => {
-	it("変化をまとめる", () => {
-		const text = changeMessage(
-			"example_user",
+	const to = { screenName: "example_user", discordUserId: "100" };
+	const at = new Date("2026-12-03T05:00:00Z");
+	const url = (id: string) => `https://x.com/example_user/status/${id}`;
+
+	it("変化を色ごとの embed にまとめ、見出しはいちばん悪い色にする", () => {
+		const msg = changeMessage(
+			to,
 			[
-				{ kind: "changed", tweetId: A, url: "https://x.com/example_user/status/1", postedAt: new Date("2026-12-03T05:00:00Z"), from: "search_ok", to: "search_excluded" },
-				{ kind: "born_excluded", tweetId: B, url: "https://x.com/example_user/status/2", postedAt: null, verdict: "search_excluded" },
+				{ kind: "changed", tweetId: A, url: url(A), postedAt: at, from: "search_ok", to: "search_excluded" },
+				{ kind: "born_excluded", tweetId: B, url: url(B), postedAt: null, verdict: "search_excluded" },
+				{ kind: "changed", tweetId: PINNED, url: url(PINNED), postedAt: null, from: "search_excluded", to: "search_ok" },
 			],
 			[{ key: "searchBan", from: false, to: true }],
 		);
-		expect(text).toBe(
-			[
-				"@example_user の判定が変わった",
-				"Search Ban: なし → あり",
-				"検索OK → 検索除外（12/3 14:00 の投稿）",
-				"https://x.com/example_user/status/1",
-				"初めから検索除外",
-				"https://x.com/example_user/status/2",
-			].join("\n"),
-		);
+		expect(msg?.content).toBe("<@100> ID: example_user 🔴");
+		expect(msg?.allowed_mentions).toEqual({ parse: [], users: ["100"] });
+		expect(msg?.embeds.map((e) => [e.title, e.color])).toEqual([
+			["判定が悪くなった", 0xed4245],
+			["判定に注意", 0xfee75c],
+			["判定が良くなった", 0x57f287],
+		]);
+		expect(msg?.embeds[0]?.description.split("\n")).toEqual([
+			"```",
+			"---",
+			"(changed) Search Ban: なし",
+			"(into)    Search Ban: あり",
+			`(changed) ${A} 検索OK`,
+			`(into)    ${A} 検索除外`,
+			"---",
+			"```",
+			`${url(A)}（12/3 14:00 の投稿）`,
+		]);
+		expect(msg?.embeds[1]?.description).toContain(`(added) ${B} 検索除外`);
+	});
+
+	it("色の分け方", () => {
+		const one = (c: Parameters<typeof changeMessage>[1][number]) => changeMessage(to, [c], [])?.embeds[0]?.title;
+		const changed = (from: Verdict, toV: Verdict) => one({ kind: "changed", tweetId: A, url: url(A), postedAt: null, from, to: toV });
+		expect(changed("search_ok", "quote_source_excluded")).toBe("判定に注意");
+		expect(changed("search_excluded", "quote_source_excluded")).toBe("判定に注意");
+		expect(changed("quote_source_excluded", "search_excluded")).toBe("判定が悪くなった");
+		expect(changed("quote_source_excluded", "search_ok")).toBe("判定が良くなった");
+		const account = (key: keyof AccountFlags, value: boolean) => changeMessage(to, [], [{ key, from: !value, to: value }])?.embeds[0]?.title;
+		expect(account("protected", true)).toBe("判定に注意");
+		expect(account("suspended", true)).toBe("判定が悪くなった");
+		expect(account("ghostBan", false)).toBe("判定が良くなった");
+	});
+
+	it("メンションする相手が無ければ ID だけ", () => {
+		const msg = changeMessage({ screenName: "example_user", discordUserId: null }, [], [{ key: "ghostBan", from: true, to: false }]);
+		expect(msg?.content).toBe("ID: example_user 🟢");
+		expect(msg?.allowed_mentions).toEqual({ parse: [] });
 	});
 
 	it("変化が無ければ送らない", () => {
-		expect(changeMessage("example_user", [], [])).toBeNull();
+		expect(changeMessage(to, [], [])).toBeNull();
 	});
 
 	it("初めての観測は要約を送る", () => {
-		const text = firstMessage(report([post(A, "search_excluded"), post(B, "search_ok"), post(PINNED, "error")], { ghostBan: true }));
-		expect(text.split("\n")).toEqual([
-			"@example_user の見張りを始めた。直近 2 件のうち検索除外は 1 件",
-			"アカウント: Ghost Ban",
-			`検索除外: https://x.com/example_user/status/${A}`,
+		const msg = firstMessage(to, report([post(A, "search_excluded"), post(B, "search_ok"), post(PINNED, "error")], { ghostBan: true }));
+		expect(msg.content).toBe("<@100> ID: example_user 🔴");
+		expect(msg.embeds[0]?.title).toBe("見張りを始めた。直近 2 件のうち検索除外は 1 件");
+		expect(msg.embeds[0]?.description.split("\n")).toEqual([
+			"```",
+			"---",
+			"(added) Ghost Ban: あり",
+			`(added) ${A} 検索除外`,
+			"---",
+			"```",
+			url(A),
 		]);
+	});
+
+	it("初めての観測で何も無ければ緑", () => {
+		const msg = firstMessage(to, report([post(A, "search_ok")]));
+		expect(msg.content).toBe("<@100> ID: example_user 🟢");
+		expect(msg.embeds[0]?.description).toBe("BAN なし、検索除外なし");
 	});
 });
