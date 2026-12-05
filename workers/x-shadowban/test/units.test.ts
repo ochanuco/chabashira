@@ -143,15 +143,9 @@ describe("messages", () => {
 			["判定に注意", 0xfee75c],
 			["判定が良くなった", 0x57f287],
 		]);
-		expect(msg?.embeds[0]?.description.split("\n")).toEqual([
-			"```diff",
-			"- Search Ban: なし",
-			"+ Search Ban: あり",
-			`- 検索OK ${url(A)} (12/3 14:00)`,
-			`+ 検索除外 ${url(A)} (12/3 14:00)`,
-			"```",
-		]);
-		expect(msg?.embeds[1]?.description).toContain(`+ 検索除外 ${url(B)}`);
+		expect(msg?.embeds[0]?.description.split("\n")).toEqual(["Search Ban: なし → あり", `検索OK → 検索除外 [12/3 14:00](${url(A)})`]);
+		expect(msg?.embeds[1]?.description).toBe(`検索除外 ${url(B)}`);
+		expect(msg?.embeds[2]?.description).toBe(`検索除外 → 検索OK ${url(PINNED)}`);
 	});
 
 	it("色の分け方", () => {
@@ -173,6 +167,21 @@ describe("messages", () => {
 		expect(msg?.allowed_mentions).toEqual({ parse: [] });
 	});
 
+	it("長すぎるときは行の境目で切り、残りの件数を書く", () => {
+		const changes = Array.from({ length: 100 }, (_, i) => ({
+			kind: "changed" as const,
+			tweetId: String(i),
+			url: url(String(i)),
+			postedAt: at,
+			from: "search_ok" as const,
+			to: "search_excluded" as const,
+		}));
+		const lines = changeMessage(to, changes, [])?.embeds[0]?.description.split("\n") ?? [];
+		expect(lines.join("\n").length).toBeLessThanOrEqual(4000);
+		expect(lines.at(-1)).toBe(`…ほか ${100 - (lines.length - 1)} 件`);
+		expect(lines.at(-2)).toMatch(/\)$/);
+	});
+
 	it("変化が無ければ送らない", () => {
 		expect(changeMessage(to, [], [])).toBeNull();
 	});
@@ -181,12 +190,7 @@ describe("messages", () => {
 		const msg = firstMessage(to, report([post(A, "search_excluded"), post(B, "search_ok"), post(PINNED, "error")], { ghostBan: true }));
 		expect(msg.content).toBe("<@100> ID: example_user 🔴");
 		expect(msg.embeds[0]?.title).toBe("見張りを始めた。直近 2 件のうち検索除外は 1 件");
-		expect(msg.embeds[0]?.description.split("\n")).toEqual([
-			"```diff",
-			"+ Ghost Ban: あり",
-			`+ 検索除外 ${url(A)}`,
-			"```",
-		]);
+		expect(msg.embeds[0]?.description.split("\n")).toEqual(["Ghost Ban: あり", `検索除外 [12/3 14:00](${url(A)})`]);
 	});
 
 	it("初めての観測で何も無ければ緑", () => {
