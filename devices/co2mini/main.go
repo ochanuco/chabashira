@@ -17,11 +17,10 @@ import (
 )
 
 type latest struct {
-	co2      int
-	celsius  float64
-	co2At    time.Time
-	tempAt   time.Time
-	readable bool
+	co2     int
+	celsius float64
+	co2At   time.Time
+	tempAt  time.Time
 }
 
 type sensor struct {
@@ -76,7 +75,7 @@ func main() {
 		go readLoop(ctx, sensors[i], len(cfg.Devices))
 	}
 
-	ha := homeAssistant{baseURL: cfg.HomeAssistantURL, token: tok.HomeAssistantToken, client: &http.Client{Timeout: 15 * time.Second}}
+	ha := homeAssistant{baseURL: cfg.HomeAssistantURL, webhookID: tok.WebhookID, client: &http.Client{Timeout: 15 * time.Second}}
 	st := status{Version: version, PID: os.Getpid(), StartedAt: time.Now().Truncate(time.Second)}
 	statusPath := filepath.Join(dataDir, "status.json")
 	st.write(statusPath)
@@ -98,33 +97,22 @@ func main() {
 	}
 }
 
-// 値が interval の 2 倍より古ければ、機器が止まったとみなして送らない。
+// CO2 と温度の両方が interval の 2 倍より新しいときだけ送る。古ければ機器が止まったとみなす。
 func publish(ctx context.Context, ha homeAssistant, sensors []*sensor, interval time.Duration, st *status) {
 	now := time.Now()
 	ok := true
 	for _, s := range sensors {
 		v := s.snapshot()
-		var posts []func() error
-		if now.Sub(v.co2At) <= 2*interval {
-			id, body := co2State(s.dev, v.co2)
-			posts = append(posts, func() error { return ha.post(ctx, id, body) })
-		}
-		if now.Sub(v.tempAt) <= 2*interval {
-			id, body := temperatureState(s.dev, v.celsius)
-			posts = append(posts, func() error { return ha.post(ctx, id, body) })
-		}
-		if len(posts) == 0 {
+		if now.Sub(v.co2At) > 2*interval || now.Sub(v.tempAt) > 2*interval {
 			ok = false
 			st.LastError = fmt.Sprintf("%s: 新しい値が無い", s.dev.Area)
 			log.Print(st.LastError)
 			continue
 		}
-		for _, p := range posts {
-			if err := p(); err != nil {
-				ok = false
-				st.LastError = err.Error()
-				log.Print(err)
-			}
+		if err := ha.send(ctx, sample{Area: s.dev.Area, CO2: v.co2, Temperature: v.celsius}); err != nil {
+			ok = false
+			st.LastError = err.Error()
+			log.Print(err)
 		}
 	}
 	if ok {

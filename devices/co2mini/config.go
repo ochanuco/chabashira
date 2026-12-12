@@ -22,14 +22,13 @@ type config struct {
 // 部屋ごとの CO2 計。シリアルは個体を区別しないので、同じ PC に複数挿すときは
 // HID のデバイスパスに含まれる文字列（USB の差し口で変わる部分）で見分ける。
 type device struct {
-	Area     string `json:"area"`
-	AreaName string `json:"areaName"`
-	Path     string `json:"path"`
+	Area string `json:"area"`
+	Path string `json:"path"`
 }
 
 // tokens.json。
 type tokens struct {
-	HomeAssistantToken string `json:"homeAssistantToken"`
+	WebhookID string `json:"webhookId"`
 }
 
 var areaPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
@@ -72,15 +71,12 @@ func validate(c config, t tokens) error {
 			errs = append(errs, fmt.Errorf("devices[%d].area %q が重複している", i, d.Area))
 		}
 		seen[d.Area] = true
-		if d.AreaName == "" {
-			errs = append(errs, fmt.Errorf("devices[%d].areaName が空", i))
-		}
 		if len(c.Devices) > 1 && d.Path == "" {
 			errs = append(errs, fmt.Errorf("devices[%d].path が空。複数の機器はパスで見分ける", i))
 		}
 	}
-	if t.HomeAssistantToken == "" {
-		errs = append(errs, errors.New("tokens.json の homeAssistantToken が空"))
+	if t.WebhookID == "" {
+		errs = append(errs, errors.New("tokens.json の webhookId が空"))
 	}
 	return errors.Join(errs...)
 }
