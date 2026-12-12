@@ -21,10 +21,12 @@
 - プロジェクト `chanuco`、API、SA（`chanoma-pubsub`、`chabashira-ingest` とその鍵）、Home Assistant の設定、1Password の item `gh-deploy/chabashira` は ochanuco/chabatake が持つ。ここでは作らない
 - トピック・dataset・表・その権限、Pub/Sub のサブスクリプションは `infra/envs/prod` が持つ
 - 取りにいく出どころの Worker は `workers/<出どころ>/` に置き、deploy workflow と `.github/deploy/` の env ファイルも出どころごとに分ける。Gatus の external endpoint、その Access の service token、Environment `production` は ochanuco/chabatake が持つ
+- 家の機器を読んで Home Assistant に押す常駐は `devices/<機器>/` に置き、release workflow も機器ごとに分ける。配備の許可リストと 1Password の item は ochanuco/chabatake が持つ
 - mart の SQL は、それを流す Worker の `src/sql/` に置く。stg の view は `infra/envs/prod/sql/` に置き tofu が持つ
 - lifelog のページを守る Access は ochanuco/chabatake が持つ。Worker も Access の JWT を確かめ、`ACCESS_AUD` が空なら何も返さない。D1 は wrangler が持ち、カスタムドメインは deploy.sh が deploy 時に渡す
 
 ## 確かめ方
 
 - Worker: `workers/<出どころ>` で `pnpm run typecheck && pnpm test && pnpm run build`（CI と同じ）
+- 機器の常駐: `devices/<機器>` で `go vet ./... && go test ./... && GOOS=windows go vet ./...`（CI と同じ）
 - infra: `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token) tofu -chdir=infra/envs/prod plan -lock=false`。apply は main に入れて CI に任せる

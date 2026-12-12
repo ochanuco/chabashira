@@ -1,0 +1,162 @@
+name: co2mini-release
+run-name: "${{ github.event_name == 'pull_request' && format('co2mini-release check #{0}', github.event.pull_request.number) || format('co2mini-release @ {0}', inputs.ref || github.sha) }}"
+
+# co2mini を yunomi-box に出す。main への push で zip を作り、Environment production-approval で持ち主の承認を待ってから
+# Release co2mini-r<run>-<sha7> を公開し、chabatake の gpu-box-app に版を指定して配備させる（push 型）。
+# PR では zip を作るところまで確かめ、公開しない。workflow_dispatch は main 上の古いコミットの出し直し用。
+on:
+  push:
+    branches: [main]
+    paths:
+      - devices/co2mini/**
+      - .github/workflows/co2mini-release.yml
+      - .github/scripts/co2mini-*.sh
+  pull_request:
+    paths:
+      - devices/co2mini/**
+      - .github/workflows/co2mini-release.yml
+      - .github/scripts/co2mini-*.sh
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 公開する ref(main、または main 上のコミット SHA)
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: co2mini-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build the release zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
+    defaults:
+      run:
+        working-directory: devices/co2mini
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [[ "$EVENT" != pull_request ]]; then
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$sha" FETCH_HEAD; then
+              echo "::error::$sha is not a commit on main"
+              exit 1
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=co2mini-r${RUN_NUMBER}-${sha:0:7}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: devices/co2mini/go.mod
+          cache-dependency-path: devices/co2mini/go.sum
+
+      - name: test
+        run: |
+          go vet ./...
+          go test ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+
+      # フックは yunomi-box の Windows PowerShell 5.1 が読むので、BOM 付きの UTF-8 で構文が通るかを確かめる
+      - name: check the hooks
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem -LiteralPath deploy -Filter *.ps1) {
+            $bytes = [IO.File]::ReadAllBytes($f.FullName)
+            if ($bytes.Length -lt 3 -or $bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) { throw "$($f.Name) is not UTF-8 with a BOM" }
+            $errors = $null
+            $null = [Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors)
+            if ($errors) { $errors | Out-Host; throw "$($f.Name) does not parse" }
+          }
+
+      - name: stage
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.version.outputs.sha }}
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          mkdir -p stage
+          go build -trimpath -ldflags "-s -w" -o stage/co2mini.exe .
+          cp -r deploy stage/deploy
+          printf '{"version": "%s", "commit": "%s"}\n' "$VERSION" "$SHA" > stage/release.json
+          (cd stage && zip -qr ../co2mini-win-x64.zip .)
+          unzip -l co2mini-win-x64.zip
+
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: co2mini-zip
+          path: devices/co2mini/co2mini-win-x64.zip
+          if-no-files-found: error
+
+  # 承認されるまで Release は公開されず、yunomi-box にも届かない
+  approve:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production-approval
+    steps:
+      - run: echo approved
+
+  deploy:
+    name: publish the release and deploy it through chabatake
+    needs: [build, approve]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: gpu-box-co2mini
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.build.outputs.sha }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: co2mini-zip
+
+      - id: release
+        run: bash .github/scripts/co2mini-publish.sh
+
+      # 許可リスト gpu-box/apps/co2mini.json は pull を持たないので、版はここで渡す
+      - uses: ochanuco/.github/actions/chabatake-dispatch@76e5200368f56848e54dd7b7f37f23b092f8dd4b # v1.11.0
+        with:
+          workflow: gpu-box-app.yml
+          inputs: '{"app": "co2mini", "action": "deploy", "version": "${{ steps.release.outputs.version }}"}'
+          title: 'gpu-box-app: deploy co2mini ${{ steps.release.outputs.version }}'
+          wait-minutes: "20"
+          cancelled-message: superseded by a later call, did not run
+          op-service-account-token: ${{ secrets.OP_SA_DEPLOY }}
+
+      - run: bash .github/scripts/co2mini-prune.sh 3
