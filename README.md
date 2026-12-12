@@ -11,6 +11,7 @@
 | 主語 | stg | mart |
 |---|---|---|
 | 自分 | `lifelog_stg.x_posts`・`lifelog_stg.x_accounts`（シャドウバンの判定を観測ごとに 1 ポスト・1 アカウント 1 行にした view）、`lifelog_stg.wellness`（intervals.icu の wellness を 1 日 1 行にした view）、`lifelog_stg.sleep`（HA の睡眠を起床の日で 1 日 1 行にした view。`chanoma_raw` の authorized view）、`lifelog_stg.activities`（intervals.icu の activity を 1 件 1 行にした view。数字と種類だけ）、`lifelog_stg.steps`（HA の歩数を 1 日 1 行にした view。`chanoma_raw` の authorized view） | `lifelog_mart.morning`、`lifelog_mart.activities`、`lifelog_mart.events`（ふだんと違った日のできごと）、`lifelog_mart.x_post_verdict_changes`・`lifelog_mart.x_account_verdict_changes`（判定が変わった観測。x-shadowban の Worker が作り直す）。morning・activities・events は intervals の Worker が作り直して D1 に写し、MCP で読める。morning は Access で守ったページ（`/view/morning`）でも見せる |
+| 家 | `home_stg.room_air`（co2mini の部屋ごとの CO2 と温度を、部屋と分ごとに 1 行にした view。`chanoma_raw` の authorized view） | なし |
 
 ## 構成
 
