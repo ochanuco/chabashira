@@ -2,7 +2,11 @@ import type { AccountFlags, Post, Report, Verdict } from "./types.ts";
 
 export type ChatsumiConfig = { url: string; clientId: string; clientSecret: string };
 
-export type CheckResult = { ok: true; report: Report } | { ok: false; error: string };
+/** checker は、判定サイトの側の不調（落ちている、X から取れなかった、混んでいる）で、待てば直る失敗か */
+export type CheckResult = { ok: true; report: Report } | { ok: false; error: string; checker: boolean };
+
+// chatsumi が判定サイトの側の不調として返す type。site_changed（画面や応答の変化）など、ほかは直すまで直らない
+const CHECKER_ERROR_TYPES: ReadonlySet<string> = new Set(["network_error", "upstream_error", "rate_limited", "timeout"]);
 
 // chatsumi は判定サイトの画面を操作するので 5〜10 秒かかる。chatsumi 側の制限時間（45 秒）より長く待つ
 const TIMEOUT_MS = 60_000;
@@ -34,28 +38,29 @@ export async function checkShadowban(config: ChatsumiConfig, screenName: string)
 			signal: AbortSignal.timeout(TIMEOUT_MS),
 		});
 	} catch (err) {
-		return { ok: false, error: `chatsumi unreachable: ${err instanceof Error ? err.message : String(err)}` };
+		return { ok: false, error: `chatsumi unreachable: ${err instanceof Error ? err.message : String(err)}`, checker: false };
 	}
-	if (!res.ok) return { ok: false, error: `chatsumi returned ${res.status}` };
+	if (!res.ok) return { ok: false, error: `chatsumi returned ${res.status}`, checker: false };
 	let body: unknown;
 	try {
 		body = await res.json();
 	} catch {
-		return { ok: false, error: "chatsumi returned non-JSON" };
+		return { ok: false, error: "chatsumi returned non-JSON", checker: false };
 	}
 	return parseResponse(body);
 }
 
 export function parseResponse(body: unknown): CheckResult {
-	if (!isObject(body)) return { ok: false, error: "unexpected chatsumi response" };
+	if (!isObject(body)) return { ok: false, error: "unexpected chatsumi response", checker: false };
 	if (body.ok !== true) {
 		const error = isObject(body.error) ? body.error : {};
-		return { ok: false, error: `${String(error.type ?? "unknown")}: ${String(error.message ?? "")}` };
+		const type = String(error.type ?? "unknown");
+		return { ok: false, error: `${type}: ${String(error.message ?? "")}`, checker: CHECKER_ERROR_TYPES.has(type) };
 	}
 	const account = parseAccount(body.account);
 	const posts = Array.isArray(body.posts) ? body.posts.map(parsePost) : null;
 	if (typeof body.screenName !== "string" || !account || !posts || posts.some((p) => p === null)) {
-		return { ok: false, error: "unexpected chatsumi response" };
+		return { ok: false, error: "unexpected chatsumi response", checker: false };
 	}
 	return { ok: true, report: { screenName: body.screenName, account, posts: posts as Post[] } };
 }

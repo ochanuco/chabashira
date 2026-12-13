@@ -20,6 +20,7 @@ export type Bindings = {
 	DISCORD_WEBHOOK_URL: string;
 	GATUS_URL: string;
 	GATUS_ENDPOINT_KEY: string;
+	GATUS_CHECKER_ENDPOINT_KEY: string;
 	GATUS_TOKEN: string;
 	GATUS_ACCESS_CLIENT_ID: string;
 	GATUS_ACCESS_CLIENT_SECRET: string;
@@ -41,7 +42,8 @@ export type RunRecord = {
 	error: string | null;
 };
 
-export type ObserveResult = { record: RunRecord; rebuild: boolean };
+/** checker は、失敗が判定サイトの側の不調によるものか */
+export type ObserveResult = { record: RunRecord; rebuild: boolean; checker: boolean };
 
 export async function run(env: Bindings, now: Date): Promise<ObserveResult[]> {
 	const activeWindowMs = Number(env.ACTIVE_WINDOW_MINUTES) * 60_000;
@@ -52,7 +54,10 @@ export async function run(env: Bindings, now: Date): Promise<ObserveResult[]> {
 	}
 	const jstHour = (now.getUTCHours() + 9) % 24;
 	const daily = jstHour === DAILY_REBUILD_HOUR_JST && now.getUTCMinutes() < 15;
-	const errors = results.flatMap((r) => (r.record.error === null ? [] : [`${r.record.screen_name}: ${r.record.error}`]));
+	const failed = (checker: boolean) =>
+		results.flatMap((r) => (r.record.error === null || r.checker !== checker ? [] : [`${r.record.screen_name}: ${r.record.error}`]));
+	const errors = failed(false);
+	const checkerErrors = failed(true);
 	if (daily || results.some((r) => r.rebuild)) {
 		try {
 			await rebuildMarts(env, now);
@@ -62,21 +67,25 @@ export async function run(env: Bindings, now: Date): Promise<ObserveResult[]> {
 		}
 	}
 	// 観測した回だけ送る。間隔が来ずに何もしなかった回は送らず、Gatus の heartbeat が途切れで止まったことを拾う
-	if (results.length > 0) await report(env, now, errors);
+	// 判定サイトの側の不調は待てば直ることが多いので別の endpoint に送り、続いたときだけ知らせる（Gatus の failure-threshold）
+	if (results.length > 0) {
+		await report(env, env.GATUS_ENDPOINT_KEY, now, errors);
+		await report(env, env.GATUS_CHECKER_ENDPOINT_KEY, now, checkerErrors);
+	}
 	return results;
 }
 
-async function report(env: Bindings, now: Date, errors: string[]): Promise<void> {
+async function report(env: Bindings, key: string, now: Date, errors: string[]): Promise<void> {
 	try {
 		await pushGatus(
 			env.GATUS_URL,
-			env.GATUS_ENDPOINT_KEY,
+			key,
 			env.GATUS_TOKEN,
 			{ clientId: env.GATUS_ACCESS_CLIENT_ID, clientSecret: env.GATUS_ACCESS_CLIENT_SECRET },
 			{ success: errors.length === 0, error: errors.join("; ") || undefined, durationMs: Date.now() - now.getTime() },
 		);
 	} catch (err) {
-		console.error("Gatus push failed", err);
+		console.error("Gatus push failed", key, err);
 	}
 }
 
@@ -103,6 +112,7 @@ export async function observe(env: Bindings, target: Target, now: Date): Promise
 		error: null,
 	};
 	let rebuild = false;
+	let checker = false;
 	let token: string | null = null;
 	const accessToken = async () => (token ??= await fetchGoogleAccessToken(env.GCP_SERVICE_ACCOUNT_KEY, now));
 
@@ -111,7 +121,10 @@ export async function observe(env: Bindings, target: Target, now: Date): Promise
 			{ url: env.CHATSUMI_URL, clientId: env.CF_ACCESS_CLIENT_ID, clientSecret: env.CF_ACCESS_CLIENT_SECRET },
 			screenName,
 		);
-		if (!result.ok) throw new Error(result.error);
+		if (!result.ok) {
+			checker = result.checker;
+			throw new Error(result.error);
+		}
 		const report = result.report;
 
 		await insertRows(await accessToken(), env.GCP_PROJECT_ID, RAW_DATASET, "observations", [
@@ -143,7 +156,7 @@ export async function observe(env: Bindings, target: Target, now: Date): Promise
 	} catch (err) {
 		console.error("recording run failed", err);
 	}
-	return { record, rebuild };
+	return { record, rebuild, checker };
 }
 
 export async function rebuildMarts(env: Bindings, now: Date): Promise<void> {
