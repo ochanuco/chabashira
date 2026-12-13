@@ -106,7 +106,17 @@ describe("parseResponse", () => {
 		expect(parseResponse({ ok: false, error: { type: "rate_limited", message: "busy" } })).toEqual({
 			ok: false,
 			error: "rate_limited: busy",
+			checker: true,
 		});
+	});
+
+	it("判定サイトの側の不調だけを checker にする", () => {
+		const checker = (type: string) => {
+			const res = parseResponse({ ok: false, error: { type, message: "" } });
+			return !res.ok && res.checker;
+		};
+		expect(["network_error", "upstream_error", "rate_limited", "timeout"].map(checker)).toEqual([true, true, true, true]);
+		expect(["site_changed", "browser_unavailable", "ssrf_blocked", "unknown"].map(checker)).toEqual([false, false, false, false]);
 	});
 
 	it("知らない判定は error として読む", () => {

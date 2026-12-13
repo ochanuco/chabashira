@@ -57,7 +57,7 @@ function mockFetch() {
 		gatus: () =>
 			calls
 				.filter((c) => c.url.startsWith("https://gatus.example/"))
-				.map((c) => Object.fromEntries(new URL(c.url).searchParams)),
+				.map((c) => ({ key: decodeURIComponent(new URL(c.url).pathname.split("/")[4] ?? ""), ...Object.fromEntries(new URL(c.url).searchParams) })),
 		reset: () => calls.splice(0),
 	};
 }
@@ -79,6 +79,7 @@ describe("run", () => {
 			DISCORD_WEBHOOK_URL: "https://discord.example/webhook",
 			GATUS_URL: "https://gatus.example",
 			GATUS_ENDPOINT_KEY: "example_x-shadowban",
+			GATUS_CHECKER_ENDPOINT_KEY: "example_x-shadowban-checker",
 			GATUS_TOKEN: "gatus-token",
 			GATUS_ACCESS_CLIENT_ID: "gatus-id",
 			GATUS_ACCESS_CLIENT_SECRET: "gatus-secret",
@@ -101,7 +102,10 @@ describe("run", () => {
 		expect(JSON.parse(String(raw?.item)).posts[0].id).toBe(A);
 		expect(f.inserted("runs")).toMatchObject([{ status: "ok" }]);
 		expect(f.queries()).toBe(2);
-		expect(f.gatus()).toMatchObject([{ success: "true" }]);
+		expect(f.gatus()).toMatchObject([
+			{ key: "example_x-shadowban", success: "true" },
+			{ key: "example_x-shadowban-checker", success: "true" },
+		]);
 		const stored = await env.DB.prepare("SELECT tweet_id, verdict FROM posts ORDER BY tweet_id").all();
 		expect(stored.results).toEqual([
 			{ tweet_id: B, verdict: "search_ok" },
@@ -124,7 +128,7 @@ describe("run", () => {
 		expect(f.discord()).toEqual([expect.stringMatching(new RegExp(`検索OK → 検索除外 \\[[^\\]]+\\]\\(https://x.com/example_user/status/${A}\\)`))]);
 	});
 
-	it("chatsumi が失敗したら知らせず、前回の判定を残し、試した時刻で次を遅らせる", async () => {
+	it("判定サイトの側の不調で失敗したら知らせず、前回の判定を残し、試した時刻で次を遅らせる", async () => {
 		f.respond(report([post(A, "search_ok")]));
 		await run(env, new Date("2026-12-03T06:00:00Z"));
 		f.reset();
@@ -134,12 +138,26 @@ describe("run", () => {
 		expect(result?.record).toMatchObject({ status: "error", error: "rate_limited: busy" });
 		expect(f.discord()).toEqual([]);
 		expect(f.inserted("runs")).toMatchObject([{ status: "error" }]);
-		expect(f.gatus()).toEqual([expect.objectContaining({ success: "false", error: "example_user: rate_limited: busy" })]);
+		expect(f.gatus()).toEqual([
+			expect.objectContaining({ key: "example_x-shadowban", success: "true" }),
+			expect.objectContaining({ key: "example_x-shadowban-checker", success: "false", error: "example_user: rate_limited: busy" }),
+		]);
 		expect(await run(env, new Date("2026-12-03T06:20:00Z"))).toEqual([]);
 		const stored = await env.DB.prepare("SELECT verdict FROM posts").first();
 		expect(stored).toEqual({ verdict: "search_ok" });
 	});
 
+
+	it("判定サイトの画面が変わって失敗したら、判定サイトの不調ではなく故障として送る", async () => {
+		f.state.chatsumi = () => new Response(JSON.stringify({ ok: false, error: { type: "site_changed", message: "checker form not found" } }));
+		const [result] = await run(env, new Date("2026-12-03T06:00:00Z"));
+		expect(result).toMatchObject({ record: { status: "error" }, checker: false });
+		expect(f.inserted("runs")).toMatchObject([{ status: "error", posts: null, changes: null }]);
+		expect(f.gatus()).toEqual([
+			expect.objectContaining({ key: "example_x-shadowban", success: "false", error: "example_user: site_changed: checker form not found" }),
+			expect.objectContaining({ key: "example_x-shadowban-checker", success: "true" }),
+		]);
+	});
 	it("Discord に送れなかったら前回の判定を残し、次の回でもう一度知らせる", async () => {
 		f.respond(report([post(A, "search_ok")]));
 		await run(env, new Date("2026-12-03T06:00:00Z"));

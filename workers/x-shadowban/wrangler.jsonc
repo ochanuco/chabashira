@@ -15,7 +15,9 @@
 		"BQ_LOCATION": "asia-northeast1",
 		// 最新のポストが投稿からこの時間のうちは、15 分おきに見る
 		"ACTIVE_WINDOW_MINUTES": "180",
-		"GATUS_ENDPOINT_KEY": "chabashira_x-shadowban"
+		"GATUS_ENDPOINT_KEY": "chabashira_x-shadowban",
+		// 判定サイトの側の不調（落ちている、X から取れなかった、混んでいる）を送る先
+		"GATUS_CHECKER_ENDPOINT_KEY": "chabashira_x-shadowban-checker"
 	},
 	// 見張るアカウントと、ポストごとの前回の判定
 	"d1_databases": [
