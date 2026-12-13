@@ -27,7 +27,7 @@
 ## 動かし方
 
 - co2mini: main への push で `.github/workflows/co2mini-release.yml` が Environment `production-approval` の承認の後に Release `co2mini-r<run>-<sha7>` を公開し、chabatake の gpu-box-app に yunomi-box へ配備させる。初回の準備は `devices/co2mini/README.md`
-- switchbot-meter: co2mini と同じく、main への push で `.github/workflows/switchbot-meter-release.yml` が承認の後に Release `switchbot-meter-r<run>-<sha7>` を公開し、yunomi-box へ配備させる。初回の準備は `devices/switchbot-meter/README.md`
+- switchbot-meter: co2mini と同じ流れで、`.github/workflows/switchbot-meter-release.yml` が Release `switchbot-meter-r<run>-<sha7>` を公開して配備させる。初回の準備は `devices/switchbot-meter/README.md`
 - Worker: main への push で intervals は `.github/workflows/deploy.yml`、x-shadowban は `.github/workflows/deploy-x-shadowban.yml` が出す。秘密は `.github/deploy/` の env ファイルの参照先（1Password の `gh-deploy/chabashira`）から入る
 - 見張るアカウント: x-shadowban の D1 `chabashira-x-shadowban` の `targets` に置く。公開の repo には書かない。足すときは `wrangler d1 execute chabashira-x-shadowban --remote --command "INSERT INTO targets (screen_name, added_at) VALUES ('<ID>', datetime('now'))"`（`workers/x-shadowban` で）。止めるときは `enabled` を 0 にする。知らせでメンションする Discord のユーザーは `discord_user_id` に置く
 - 過去の分: `op run --env-file=.github/deploy/worker.env.op -- node workers/intervals/scripts/backfill.ts <最初の年>`。1 年ずつ取り、年ごとに `intervals_ops.runs` に 1 行書く

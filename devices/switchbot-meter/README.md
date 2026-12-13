@@ -6,17 +6,19 @@ SwitchBot の温湿度計（Meter と防水の温湿度計）が Bluetooth で�
 
 - BLE の advertisement を受け続ける。温湿度計はペアリングせずに読める。
 - 値は manufacturer data（会社 ID `0x0969`）から読む。先頭 6 バイトの MAC で温湿度計を見分け、設定にない MAC は捨てる。
-- Windows は service data を渡さないので、電池残量は読まない。
-- どの温湿度計からも 5 分より長く受信が途切れたら、scan をやり直す。
+- 電池残量は service data にあるが、使っている tinygo の bluetooth は Windows で service data を渡さないので読まない。
+- 次のどちらかになったら、scan をやり直す。
+  - どの温湿度計からも 5 分より長く受信が途切れた
+  - scan を始めてから 90 秒たっても、一度も受信していない
 - 起動から 65 秒待ってから、`intervalSeconds`（既定 60）ごとに送る。
   - 置き場所ごとに `{"area": "<置き場所>", "temperature": <℃>, "humidity": <%>}` を `POST /api/webhook/<ID>` で送る。
   - 受信は数秒から 1 分おきに届く。値が `interval` の 2 倍より古い温湿度計は送らない。
 - HA に届かなければ、次の回に送り直す。
 - HA は ID を知らない webhook にも 200 を返す。届いたかは HA の `sensor.switchbot_temperature_<置き場所>` で確かめる。
 - ログは `C:\apps\switchbot-meter\data\logs\switchbot-meter-YYYYMMDD.log`（14 日分）に書く。
-- 状態は `C:\apps\switchbot-meter\data\status.json` に書く。中身は次の 3 つ。
+- 状態は `C:\apps\switchbot-meter\data\status.json` に書く。中身は次の 3 つの項目でできている。
   - 版
-  - 最後に全部の温湿度計を送り終えた時刻
+  - 最後に全部の温湿度計を送り終えた時刻。1 台でも電波の届かない温湿度計があると進まず、配備の `check` が落ちる。電池の切れた温湿度計を外すときは、config からも消す
   - 最後のエラー
 
 ## 置き場所

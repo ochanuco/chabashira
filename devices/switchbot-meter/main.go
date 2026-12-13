@@ -17,7 +17,11 @@ import (
 )
 
 // 受信は数秒から 1 分おきに届く。どの温湿度計からもこれより長く届かなければ、scan をやり直す。
-const silenceLimit = 5 * time.Minute
+// scan を始めてから一度も届かないときは、始め方が悪かったとみて早めにやり直す。
+const (
+	silenceLimit    = 5 * time.Minute
+	firstHeardLimit = 90 * time.Second
+)
 
 type latest struct {
 	reading
@@ -161,7 +165,7 @@ func scanLoop(ctx context.Context, st *store) {
 		case ctx.Err() != nil:
 			return
 		case silent:
-			log.Printf("scan: %s のあいだ受信が無いので、やり直す", silenceLimit)
+			log.Print("scan: 受信が途切れたので、やり直す")
 		case err != nil:
 			log.Printf("scan: %v", err)
 		default:
@@ -179,11 +183,7 @@ func watchSilence(ctx context.Context, cancel context.CancelFunc, st *store, sta
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			last := st.lastSeen()
-			if last.Before(started) {
-				last = started
-			}
-			if now.Sub(last) > silenceLimit {
+			if silent(now, started, st.lastSeen()) {
 				cancel()
 				return
 			}
@@ -240,4 +240,11 @@ func sleep(ctx context.Context, d time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(d):
 	}
+}
+
+func silent(now, started, lastSeen time.Time) bool {
+	if lastSeen.Before(started) {
+		return now.Sub(started) > firstHeardLimit
+	}
+	return now.Sub(lastSeen) > silenceLimit
 }
