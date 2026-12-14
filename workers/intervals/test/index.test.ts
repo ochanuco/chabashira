@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from "jose";
-import { type Bindings, finishMorning, handleFetch, jstHour, MORNING_READY, pollMorning, run, scheduled, windowRange } from "../src/index.ts";
+import {
+	type Bindings,
+	AIR_CRON,
+	finishMorning,
+	handleFetch,
+	jstHour,
+	MORNING_READY,
+	pollMorning,
+	run,
+	scheduled,
+	windowRange,
+} from "../src/index.ts";
 import { FakeD1 } from "./fake-d1.ts";
 
 async function testServiceAccountKey(): Promise<string> {
@@ -44,6 +55,7 @@ type Handlers = {
 	martRows?: object[];
 	activityRows?: object[];
 	eventRows?: object[];
+	airRows?: object[];
 	queryFails?: boolean;
 	activityQueryFails?: boolean;
 	discord?: Response;
@@ -71,7 +83,9 @@ function mockFetch(handlers: Handlers) {
 				if (isActivities && handlers.activityQueryFails) return new Response("denied", { status: 403 });
 				if (query.includes("CREATE OR REPLACE TABLE")) return Response.json({ jobComplete: true, jobReference: { jobId: "j1" } });
 				const isEvents = query.includes("lifelog_mart.events");
-				const rows = (isEvents ? handlers.eventRows : isActivities ? handlers.activityRows : handlers.martRows) ?? [];
+				const isAir = query.includes("home_mart.air");
+				const rows =
+					(isAir ? handlers.airRows : isEvents ? handlers.eventRows : isActivities ? handlers.activityRows : handlers.martRows) ?? [];
 				return Response.json({
 					jobComplete: true,
 					jobReference: { jobId: "j2" },
@@ -358,6 +372,32 @@ describe("scheduled", () => {
 	});
 });
 
+describe("家の空気", () => {
+	const area = (name: string) => ({ area: name, points: [{ measured_at: "2026-01-10T01:40:00Z", temperature_c: 20.1, humidity_pct: 50, co2_ppm: null }] });
+
+	it("環境の cron は mart を作り直して置き場所ごとに D1 へ写し、intervals.icu は読まない", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.air.set("old-area", "{}");
+		const calls = mockFetch({ airRows: [area("area-b"), area("area-a")] });
+		await scheduled(Date.parse("2026-01-10T01:45:00Z"), env, AIR_CRON);
+
+		expect(calls.some((c) => c.url.includes("intervals.icu"))).toBe(false);
+		expect(calls.some((c) => String(c.init?.body).includes("CREATE OR REPLACE TABLE home_mart.air"))).toBe(true);
+		expect([...db.air.keys()].sort()).toEqual(["area-a", "area-b"]);
+		expect(db.state.get("air_copied_at")).toBe("2026-01-10T01:45:00.000Z");
+	});
+
+	it("作り直しに失敗しても投げず、前の写しを残す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.air.set("area-a", JSON.stringify(area("area-a")));
+		mockFetch({ queryFails: true });
+		await expect(scheduled(Date.parse("2026-01-10T01:45:00Z"), env, AIR_CRON)).resolves.toBeUndefined();
+		expect([...db.air.keys()]).toEqual(["area-a"]);
+	});
+});
+
 describe("handleFetch", () => {
 	async function signer(aud = "example-aud") {
 		const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -403,6 +443,29 @@ describe("handleFetch", () => {
 
 		const api = await handleFetch(get("/api/morning?days=30", token), env, MORNING, keys);
 		expect(await api.json()).toEqual({ today: "2026-01-10", copied_at: null, rows: [{ date: "2026-01-10", hrv: 1 }] });
+	});
+
+	it("/view/air はページを返し、/api/air は置き場所の順に写しを返す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.air.set("area-b", JSON.stringify({ area: "area-b", points: [] }));
+		db.air.set("area-a", JSON.stringify({ area: "area-a", points: [] }));
+		db.state.set("air_copied_at", "2026-01-10T01:45:00.000Z");
+		const { keys, token } = await signer();
+
+		const page = await handleFetch(get("/view/air", token), env, MORNING, keys);
+		expect(page.headers.get("Content-Type")).toContain("text/html");
+		expect(await page.text()).toContain("/api/air");
+
+		const api = await handleFetch(get("/api/air", token), env, MORNING, keys);
+		expect(await api.json()).toEqual({
+			copied_at: "2026-01-10T01:45:00.000Z",
+			areas: [
+				{ area: "area-a", points: [] },
+				{ area: "area-b", points: [] },
+			],
+		});
+		expect((await handleFetch(get("/api/air"), env, MORNING, keys)).status).toBe(403);
 	});
 
 	const rpc = (body: unknown, token?: string, headers: Record<string, string> = {}) =>

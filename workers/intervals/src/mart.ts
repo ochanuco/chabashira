@@ -1,6 +1,7 @@
 import { runQuery } from "./bigquery.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
 import { buildActivitiesMart, readActivitiesMart } from "./sql/activities.ts";
+import { buildAirMart, readAirMart } from "./sql/air.ts";
 import { buildEventsMart, readEventsMart } from "./sql/events.ts";
 import { buildMorningMart, readMorningMart } from "./sql/morning.ts";
 
@@ -26,6 +27,12 @@ export async function rebuildEventsMart(config: MartConfig, now: Date): Promise<
 	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
 	await runQuery(token, config.projectId, config.location, buildEventsMart);
 	return runQuery(token, config.projectId, config.location, readEventsMart);
+}
+
+export async function rebuildAirMart(config: MartConfig, now: Date): Promise<string[]> {
+	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
+	await runQuery(token, config.projectId, config.location, buildAirMart);
+	return runQuery(token, config.projectId, config.location, readAirMart);
 }
 
 function field(row: string, key: string): string {
@@ -77,6 +84,17 @@ export async function copyEventsToD1(db: D1Database, rows: string[]): Promise<vo
 		);
 	}
 	await db.batch(statements);
+}
+
+export const AIR_COPIED_AT = "air_copied_at";
+
+// 1 行が 48 時間ぶんの点を持ち、D1 の 1 文の大きさの上限に近づくので、1 行ずつ入れる
+export async function copyAirToD1(db: D1Database, rows: string[], now: Date): Promise<void> {
+	await db.batch([
+		db.prepare("DELETE FROM air"),
+		...rows.map((row) => db.prepare("INSERT INTO air (area, row) VALUES (?, ?)").bind(field(row, "area"), row)),
+		setState(db, AIR_COPIED_AT, now.toISOString()),
+	]);
 }
 
 export function setState(db: D1Database, key: string, value: string): D1PreparedStatement {

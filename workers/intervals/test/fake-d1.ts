@@ -1,8 +1,9 @@
-// Worker が使う文だけを解する D1 の代わり。morning・activities・events・state を Map で持つ
+// Worker が使う文だけを解する D1 の代わり。morning・activities・events・air・state を Map で持つ
 export class FakeD1 {
 	morning = new Map<string, string>();
 	activities = new Map<string, { date: string; row: string }>();
 	events = new Map<string, { date: string; row: string }>();
+	air = new Map<string, string>();
 	state = new Map<string, string>();
 	batches = 0;
 
@@ -15,6 +16,7 @@ export class FakeD1 {
 		const morning = new Map(this.morning);
 		const activities = new Map(this.activities);
 		const events = new Map(this.events);
+		const air = new Map(this.air);
 		const state = new Map(this.state);
 		try {
 			for (const s of statements) s.apply();
@@ -22,6 +24,7 @@ export class FakeD1 {
 			this.morning = morning;
 			this.activities = activities;
 			this.events = events;
+			this.air = air;
 			this.state = state;
 			throw err;
 		}
@@ -89,6 +92,18 @@ class FakeStatement {
 				.map((a) => a.date)
 				.sort();
 			return dates.at(-1) ?? null;
+		}
+		if (sql === "DELETE FROM air") {
+			this.db.air.clear();
+			return;
+		}
+		if (sql.startsWith("INSERT INTO air")) {
+			if (this.db.air.has(String(p[0]))) throw new Error("UNIQUE constraint failed: air.area");
+			this.db.air.set(String(p[0]), String(p[1]));
+			return;
+		}
+		if (sql === "SELECT row FROM air ORDER BY area") {
+			return [...this.db.air.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, row]) => ({ row }));
 		}
 		if (sql.startsWith("INSERT INTO state")) {
 			this.db.state.set(String(p[0]), String(p[1]));
