@@ -1,13 +1,13 @@
-// /view/environment のページ。データは /api/environment から読む。描画は ECharts。色と文字は /view/morning にそろえる。
+// /view/air のページ。データは /api/air から読む。描画は ECharts。色と文字は /view/morning にそろえる。
 // 上に置き場所ごとの今の値、下に温度・湿度・CO2 の 48 時間のグラフを 1 枚ずつ置く。
 // 置き場所の名前はデータの area をそのまま出す（公開の repo に置き場所を書かない）。
 // 置き場所の色は名前の順で決めた枠の順に付け、線の端に名前を出して色だけに頼らない
-export const ENVIRONMENT_PAGE = `<!doctype html>
+export const AIR_PAGE = `<!doctype html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>家の環境</title>
+<title>家の空気</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@300;400;500&display=swap">
@@ -76,7 +76,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
 <body>
 <main>
   <header>
-    <h1>家の環境</h1>
+    <h1>家の空気</h1>
     <div class="aside" id="aside">
       <a href="/view/morning">朝の体調</a>
       <span id="meta">読み込み中</span>
@@ -172,7 +172,7 @@ function draw(chart, m, areas, range) {
 (async () => {
   const meta = document.getElementById("meta");
   try {
-    const res = await fetch("/api/environment", { cache: "no-store" });
+    const res = await fetch("/api/air", { cache: "no-store" });
     if (!res.ok) throw new Error("データを読めなかった（" + res.status + "）。再読み込みする");
     const data = await res.json();
     meta.textContent = data.copied_at

@@ -117,7 +117,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
       <span class="legend"><i style="width:10px;height:10px;border-radius:50%;background:var(--today)"></i>今朝</span>
       <span class="legend"><i style="width:14px;height:8px;border-radius:4px;background:var(--band)"></i>28日 ±1σ</span>
       <span class="legend"><i style="width:14px;height:2px;background:var(--avg)"></i>7日平均</span>
-      <a href="/view/environment">家の環境</a>
+      <a href="/view/air">家の空気</a>
       <span id="meta">読み込み中</span>
     </div>
   </header>

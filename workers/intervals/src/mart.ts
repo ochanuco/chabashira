@@ -1,7 +1,7 @@
 import { runQuery } from "./bigquery.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
 import { buildActivitiesMart, readActivitiesMart } from "./sql/activities.ts";
-import { buildEnvironmentMart, readEnvironmentMart } from "./sql/environment.ts";
+import { buildAirMart, readAirMart } from "./sql/air.ts";
 import { buildEventsMart, readEventsMart } from "./sql/events.ts";
 import { buildMorningMart, readMorningMart } from "./sql/morning.ts";
 
@@ -29,10 +29,10 @@ export async function rebuildEventsMart(config: MartConfig, now: Date): Promise<
 	return runQuery(token, config.projectId, config.location, readEventsMart);
 }
 
-export async function rebuildEnvironmentMart(config: MartConfig, now: Date): Promise<string[]> {
+export async function rebuildAirMart(config: MartConfig, now: Date): Promise<string[]> {
 	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
-	await runQuery(token, config.projectId, config.location, buildEnvironmentMart);
-	return runQuery(token, config.projectId, config.location, readEnvironmentMart);
+	await runQuery(token, config.projectId, config.location, buildAirMart);
+	return runQuery(token, config.projectId, config.location, readAirMart);
 }
 
 function field(row: string, key: string): string {
@@ -86,14 +86,14 @@ export async function copyEventsToD1(db: D1Database, rows: string[]): Promise<vo
 	await db.batch(statements);
 }
 
-export const ENVIRONMENT_COPIED_AT = "environment_copied_at";
+export const AIR_COPIED_AT = "air_copied_at";
 
 // 1 行が 48 時間ぶんの点を持ち、D1 の 1 文の大きさの上限に近づくので、1 行ずつ入れる
-export async function copyEnvironmentToD1(db: D1Database, rows: string[], now: Date): Promise<void> {
+export async function copyAirToD1(db: D1Database, rows: string[], now: Date): Promise<void> {
 	await db.batch([
-		db.prepare("DELETE FROM environment"),
-		...rows.map((row) => db.prepare("INSERT INTO environment (area, row) VALUES (?, ?)").bind(field(row, "area"), row)),
-		setState(db, ENVIRONMENT_COPIED_AT, now.toISOString()),
+		db.prepare("DELETE FROM air"),
+		...rows.map((row) => db.prepare("INSERT INTO air (area, row) VALUES (?, ?)").bind(field(row, "area"), row)),
+		setState(db, AIR_COPIED_AT, now.toISOString()),
 	]);
 }
 
