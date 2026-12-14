@@ -6,17 +6,21 @@ import type { JWTVerifyGetKey } from "jose";
 import { type AccessConfig, isAllowed } from "./access.ts";
 import {
 	copyActivitiesToD1,
+	copyEnvironmentToD1,
 	copyEventsToD1,
+	ENVIRONMENT_COPIED_AT,
 	copyToD1,
 	getState,
 	type MartConfig,
 	rebuildActivitiesMart,
+	rebuildEnvironmentMart,
 	rebuildEventsMart,
 	rebuildMorningMart,
 	setState,
 } from "./mart.ts";
 import { handleMcp } from "./mcp.ts";
 import { morningMessage, postDiscord } from "./notify.ts";
+import { ENVIRONMENT_PAGE } from "./environment-page.ts";
 import { MORNING_PAGE } from "./page.ts";
 
 export type Bindings = {
@@ -298,7 +302,23 @@ export function jstHour(time: number): number {
 	return new Date(time + JST_OFFSET_MS).getUTCHours();
 }
 
-export async function scheduled(scheduledTime: number, env: Bindings): Promise<void> {
+// wrangler.jsonc の crons のうち、家の環境の mart を作り直すもの。ほかの cron と同じ分にも動くので、時刻ではなく cron の式で見分ける
+export const ENVIRONMENT_CRON = "*/15 * * * *";
+
+// 失敗しても朝の体調と 14 日の取り直しには響かせない。次の回がやり直す
+export async function refreshEnvironment(env: Bindings, now: Date = new Date()): Promise<void> {
+	try {
+		await copyEnvironmentToD1(env.DB, await rebuildEnvironmentMart(martConfig(env), now), now);
+	} catch (err) {
+		console.error("environment refresh failed", { error: err instanceof Error ? err.message : String(err) });
+	}
+}
+
+export async function scheduled(scheduledTime: number, env: Bindings, cron?: string): Promise<void> {
+	if (cron === ENVIRONMENT_CRON) {
+		await refreshEnvironment(env, new Date(scheduledTime));
+		return;
+	}
 	const now = new Date(scheduledTime);
 	const hour = jstHour(scheduledTime);
 	if (hour >= 5 && hour < 11) {
@@ -336,6 +356,21 @@ export async function handleFetch(
 			headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
 		});
 	}
+	if (url.pathname === "/view/environment") {
+		return new Response(ENVIRONMENT_PAGE, {
+			headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+		});
+	}
+	if (url.pathname === "/api/environment") {
+		const { results } = await env.DB.prepare("SELECT row FROM environment ORDER BY area").all<{ row: string }>();
+		return Response.json(
+			{
+				copied_at: await getState(env.DB, ENVIRONMENT_COPIED_AT),
+				areas: results.map((r) => JSON.parse(r.row) as unknown),
+			},
+			{ headers: { "Cache-Control": "no-store" } },
+		);
+	}
 	if (url.pathname === "/api/morning") {
 		const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 90, 1), API_DAYS_MAX);
 		const today = jstDate(now);
@@ -357,7 +392,7 @@ export async function handleFetch(
 
 export default {
 	async scheduled(controller: ScheduledController, env: Bindings): Promise<void> {
-		await scheduled(controller.scheduledTime, env);
+		await scheduled(controller.scheduledTime, env, controller.cron);
 	},
 	async fetch(request: Request, env: Bindings): Promise<Response> {
 		return handleFetch(request, env);

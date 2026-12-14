@@ -58,6 +58,7 @@ main { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
 header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 18px; }
 h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
 .aside { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; font-size: 12px; color: var(--quiet); }
+.aside a { color: var(--quiet); }
 .aside.error { color: var(--care); }
 .legend { display: none; align-items: center; gap: 6px; }
 .legend i { display: inline-block; }
@@ -116,6 +117,7 @@ h1 { font-size: 1.3rem; font-weight: 500; margin: 0; }
       <span class="legend"><i style="width:10px;height:10px;border-radius:50%;background:var(--today)"></i>今朝</span>
       <span class="legend"><i style="width:14px;height:8px;border-radius:4px;background:var(--band)"></i>28日 ±1σ</span>
       <span class="legend"><i style="width:14px;height:2px;background:var(--avg)"></i>7日平均</span>
+      <a href="/view/environment">家の環境</a>
       <span id="meta">読み込み中</span>
     </div>
   </header>

@@ -3,7 +3,7 @@
 # CLOUDFLARE_API_TOKEN、LIFELOG_DOMAIN、Worker の secret は呼び出し側（deploy workflow の op run）が環境変数で渡す。
 # LIFELOG_DOMAIN は Access で守ったカスタムドメインで、wrangler deploy --domain に渡す。空のまま出すとドメインが外れるので、空なら止める。
 # secret は毎回すべて反映する。argv に載せないよう --secrets-file で渡す。
-# デプロイ後の確認は、取得は Gatus の external endpoint chabashira_intervals、ページは $LIFELOG_DOMAIN の /view/morning で見る
+# デプロイ後の確認は、取得は Gatus の external endpoint chabashira_intervals、ページは $LIFELOG_DOMAIN の /view/morning と /view/environment で見る
 set -euo pipefail
 
 if [ "${1:-}" != "production" ]; then

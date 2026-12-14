@@ -1,6 +1,7 @@
 import { runQuery } from "./bigquery.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
 import { buildActivitiesMart, readActivitiesMart } from "./sql/activities.ts";
+import { buildEnvironmentMart, readEnvironmentMart } from "./sql/environment.ts";
 import { buildEventsMart, readEventsMart } from "./sql/events.ts";
 import { buildMorningMart, readMorningMart } from "./sql/morning.ts";
 
@@ -26,6 +27,12 @@ export async function rebuildEventsMart(config: MartConfig, now: Date): Promise<
 	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
 	await runQuery(token, config.projectId, config.location, buildEventsMart);
 	return runQuery(token, config.projectId, config.location, readEventsMart);
+}
+
+export async function rebuildEnvironmentMart(config: MartConfig, now: Date): Promise<string[]> {
+	const token = await fetchGoogleAccessToken(config.serviceAccountKey, now);
+	await runQuery(token, config.projectId, config.location, buildEnvironmentMart);
+	return runQuery(token, config.projectId, config.location, readEnvironmentMart);
 }
 
 function field(row: string, key: string): string {
@@ -77,6 +84,17 @@ export async function copyEventsToD1(db: D1Database, rows: string[]): Promise<vo
 		);
 	}
 	await db.batch(statements);
+}
+
+export const ENVIRONMENT_COPIED_AT = "environment_copied_at";
+
+// 1 行が 48 時間ぶんの点を持ち、D1 の 1 文の大きさの上限に近づくので、1 行ずつ入れる
+export async function copyEnvironmentToD1(db: D1Database, rows: string[], now: Date): Promise<void> {
+	await db.batch([
+		db.prepare("DELETE FROM environment"),
+		...rows.map((row) => db.prepare("INSERT INTO environment (area, row) VALUES (?, ?)").bind(field(row, "area"), row)),
+		setState(db, ENVIRONMENT_COPIED_AT, now.toISOString()),
+	]);
 }
 
 export function setState(db: D1Database, key: string, value: string): D1PreparedStatement {
