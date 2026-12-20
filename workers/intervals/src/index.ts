@@ -3,7 +3,7 @@ import { pushGatus } from "./gatus.ts";
 import { fetchGoogleAccessToken } from "./google.ts";
 import { type DateRange, type Activity, fetchActivities, fetchWellness, type Wellness } from "./intervals.ts";
 import type { JWTVerifyGetKey } from "jose";
-import { type AccessConfig, isAllowed } from "./access.ts";
+import { type AccessConfig, verifyAccess } from "./access.ts";
 import {
 	copyActivitiesToD1,
 	copyAirToD1,
@@ -22,6 +22,7 @@ import { handleMcp } from "./mcp.ts";
 import { morningMessage, postDiscord } from "./notify.ts";
 import { AIR_PAGE } from "./air-page.ts";
 import { MORNING_PAGE } from "./page.ts";
+import { WATCH_DAYS, watchBody } from "./watch.ts";
 
 export type Bindings = {
 	GCP_PROJECT_ID: string;
@@ -38,6 +39,7 @@ export type Bindings = {
 	CF_ACCESS_CLIENT_SECRET: string;
 	MORNING_URL: string;
 	DISCORD_WEBHOOK_URL: string;
+	WATCH_ACCESS_CLIENT_ID: string;
 };
 
 export type Credentials = { intervalsApiKey: string; serviceAccountKey: string; projectId: string };
@@ -343,9 +345,18 @@ export async function handleFetch(
 	keys?: JWTVerifyGetKey,
 ): Promise<Response> {
 	const access: AccessConfig = { teamDomain: env.ACCESS_TEAM_DOMAIN, aud: env.ACCESS_AUD };
-	if (!(await isAllowed(request, access, keys))) return new Response("forbidden", { status: 403 });
+	const caller = await verifyAccess(request, access, keys);
+	if (!caller) return new Response("forbidden", { status: 403 });
 
 	const url = new URL(request.url);
+	// 時計の token は設定に入れて Garmin のサーバーを通るので、/watch のほかは読ませない
+	if (
+		env.WATCH_ACCESS_CLIENT_ID &&
+		caller.serviceTokenClientId === env.WATCH_ACCESS_CLIENT_ID &&
+		url.pathname !== "/watch"
+	) {
+		return new Response("forbidden", { status: 403 });
+	}
 	if (url.pathname === "/mcp") {
 		return handleMcp(request, { db: env.DB, today: jstDate(now), since: (days) => jstDate(now, -(days - 1)) });
 	}
@@ -386,6 +397,14 @@ export async function handleFetch(
 			},
 			{ headers: { "Cache-Control": "no-store" } },
 		);
+	}
+	if (url.pathname === "/watch") {
+		// 基準の帯は今日の行にまだ無いことがあるので、前の数日まで読んでおく
+		const { results } = await env.DB.prepare("SELECT row FROM morning WHERE date >= ? ORDER BY date")
+			.bind(jstDate(now, -(WATCH_DAYS + 6)))
+			.all<{ row: string }>();
+		const rows = results.map((r) => JSON.parse(r.row) as { date: string } & Record<string, unknown>);
+		return Response.json(watchBody(rows, jstDate(now)), { headers: { "Cache-Control": "no-store" } });
 	}
 	return new Response("not found", { status: 404 });
 }
