@@ -10,7 +10,8 @@ export type WatchBody = {
 	date: string;
 	hrv: Trend;
 	rhr: Trend;
-	sleep: { minutes: number | null; start: number | null; end: number | null };
+	// values は日ごとの睡眠の分、minutes と start / end は今日の分
+	sleep: { values: (number | null)[]; minutes: number | null; start: number | null; end: number | null };
 };
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -53,13 +54,18 @@ function pastDates(today: string): string[] {
 export function watchBody(rows: MorningRow[], today: string): WatchBody {
 	const dates = pastDates(today);
 	const last = rows.find((r) => r.date === today);
-	const sleepSecs = num(last?.sleep_secs);
+	const byDate = new Map(rows.map((r) => [r.date, r]));
+	const sleepValues = dates.map((d) => {
+		const secs = num(byDate.get(d)?.sleep_secs);
+		return secs === null ? null : Math.round(secs / 60);
+	});
 	return {
 		date: today,
 		hrv: trend(rows, dates, "hrv"),
 		rhr: trend(rows, dates, "resting_hr"),
 		sleep: {
-			minutes: sleepSecs === null ? null : Math.round(sleepSecs / 60),
+			values: sleepValues,
+			minutes: sleepValues[sleepValues.length - 1] ?? null,
 			start: jstMinuteOfDay(last?.sleep_start),
 			end: jstMinuteOfDay(last?.sleep_end),
 		},
