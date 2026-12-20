@@ -7,7 +7,14 @@ describe("watchBody", () => {
 		const body = watchBody(
 			[
 				{ date: "2026-01-05", hrv: 52.4, resting_hr: 47 },
-				{ date: "2026-01-09", hrv: 46, resting_hr: 52, sleep_secs: 21_630 },
+				{
+					date: "2026-01-09",
+					hrv: 46,
+					resting_hr: 52,
+					sleep_secs: 21_630,
+					sleep_start: "2026-01-08T16:05:00Z",
+					sleep_end: "2026-01-08T22:10:00Z",
+				},
 				{
 					date: "2026-01-10",
 					hrv: 40.6,
@@ -29,6 +36,8 @@ describe("watchBody", () => {
 			rhr: { values: [null, 47, null, null, null, 52, 54], low: 45, high: 50 },
 			sleep: {
 				values: [null, null, null, null, null, 361, 412],
+				starts: [null, null, null, null, null, 1 * 60 + 5, 23 * 60 + 40],
+				ends: [null, null, null, null, null, 7 * 60 + 10, 6 * 60 + 32],
 				minutes: 412,
 				start: 23 * 60 + 40,
 				end: 6 * 60 + 32,
@@ -42,6 +51,8 @@ describe("watchBody", () => {
 		expect(body.rhr).toEqual({ values: [null, null, null, null, null, null, null], low: null, high: null });
 		expect(body.sleep).toEqual({
 			values: [null, null, null, null, null, null, null],
+			starts: [null, null, null, null, null, null, null],
+			ends: [null, null, null, null, null, null, null],
 			minutes: null,
 			start: null,
 			end: null,
