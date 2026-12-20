@@ -22,6 +22,7 @@ import { handleMcp } from "./mcp.ts";
 import { morningMessage, postDiscord } from "./notify.ts";
 import { AIR_PAGE } from "./air-page.ts";
 import { MORNING_PAGE } from "./page.ts";
+import { WATCH_DAYS, watchBody } from "./watch.ts";
 
 export type Bindings = {
 	GCP_PROJECT_ID: string;
@@ -386,6 +387,14 @@ export async function handleFetch(
 			},
 			{ headers: { "Cache-Control": "no-store" } },
 		);
+	}
+	if (url.pathname === "/watch") {
+		// 基準の帯は今日の行にまだ無いことがあるので、前の数日まで読んでおく
+		const { results } = await env.DB.prepare("SELECT row FROM morning WHERE date >= ? ORDER BY date")
+			.bind(jstDate(now, -(WATCH_DAYS + 6)))
+			.all<{ row: string }>();
+		const rows = results.map((r) => JSON.parse(r.row) as { date: string } & Record<string, unknown>);
+		return Response.json(watchBody(rows, jstDate(now)), { headers: { "Cache-Control": "no-store" } });
 	}
 	return new Response("not found", { status: 404 });
 }

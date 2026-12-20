@@ -445,6 +445,22 @@ describe("handleFetch", () => {
 		expect(await api.json()).toEqual({ today: "2026-01-10", copied_at: null, rows: [{ date: "2026-01-10", hrv: 1 }] });
 	});
 
+	it("/watch は今日までの 7 日分を文字盤向けに返す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.morning.set("2026-01-03", JSON.stringify({ date: "2026-01-03", hrv: 99 }));
+		db.morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", hrv: 41, sleep_secs: 600 }));
+		const { keys, token } = await signer();
+
+		const res = await handleFetch(get("/watch", token), env, MORNING, keys);
+		expect(res.headers.get("Cache-Control")).toBe("no-store");
+		const body = (await res.json()) as { date: string; hrv: { values: unknown[] }; sleep: { minutes: number } };
+		expect(body.date).toBe("2026-01-10");
+		expect(body.hrv.values).toEqual([null, null, null, null, null, null, 41]);
+		expect(body.sleep.minutes).toBe(10);
+		expect((await handleFetch(get("/watch"), env, MORNING, keys)).status).toBe(403);
+	});
+
 	it("/view/air はページを返し、/api/air は置き場所の順に写しを返す", async () => {
 		const env = await makeEnv();
 		const db = env.DB as unknown as FakeD1;
