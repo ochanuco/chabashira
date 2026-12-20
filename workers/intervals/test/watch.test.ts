@@ -7,7 +7,7 @@ describe("watchBody", () => {
 		const body = watchBody(
 			[
 				{ date: "2026-01-05", hrv: 52.4, resting_hr: 47 },
-				{ date: "2026-01-09", hrv: 46, resting_hr: 52 },
+				{ date: "2026-01-09", hrv: 46, resting_hr: 52, sleep_secs: 21_630 },
 				{
 					date: "2026-01-10",
 					hrv: 40.6,
@@ -27,14 +27,24 @@ describe("watchBody", () => {
 			date: "2026-01-10",
 			hrv: { values: [null, 52, null, null, null, 46, 41], low: 50, high: 58 },
 			rhr: { values: [null, 47, null, null, null, 52, 54], low: 45, high: 50 },
-			sleep: { minutes: 412, start: 23 * 60 + 40, end: 6 * 60 + 32 },
+			sleep: {
+				values: [null, null, null, null, null, 361, 412],
+				minutes: 412,
+				start: 23 * 60 + 40,
+				end: 6 * 60 + 32,
+			},
 		});
 	});
 
-	it("今日の行がまだ無ければ、睡眠は null で、帯は前の日のものを使う", () => {
+	it("今日の行がまだ無ければ、今日の睡眠は null で、帯は前の日のものを使う", () => {
 		const body = watchBody([{ date: "2026-01-09", hrv: 46, hrv_avg28: 50, hrv_sd28: 5 }], "2026-01-10");
 		expect(body.hrv).toEqual({ values: [null, null, null, null, null, 46, null], low: 45, high: 55 });
 		expect(body.rhr).toEqual({ values: [null, null, null, null, null, null, null], low: null, high: null });
-		expect(body.sleep).toEqual({ minutes: null, start: null, end: null });
+		expect(body.sleep).toEqual({
+			values: [null, null, null, null, null, null, null],
+			minutes: null,
+			start: null,
+			end: null,
+		});
 	});
 });
