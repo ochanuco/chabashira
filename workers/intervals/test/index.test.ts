@@ -4,6 +4,7 @@ import {
 	type Bindings,
 	AIR_CRON,
 	finishMorning,
+	lateMorning,
 	handleFetch,
 	jstHour,
 	MORNING_READY,
@@ -354,6 +355,43 @@ describe("finishMorning", () => {
 	});
 });
 
+// 2026-01-10 19:00 JST
+const EVENING = new Date("2026-01-10T10:00:00Z");
+
+describe("lateMorning", () => {
+	it("今日の行に欠けた値が届いていれば、今日の分を書き直して mart を写す", async () => {
+		const env = await makeEnv();
+		const db = env.DB as unknown as FakeD1;
+		db.morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", hrv: null, resting_hr: 2, sleep_secs: null }));
+		const filled = { date: "2026-01-10", hrv: 1, resting_hr: 2, sleep_secs: 3 };
+		const calls = mockFetch({ wellness: Response.json([complete]), martRows: [filled] });
+		expect(await lateMorning(env, EVENING)).toBe("filled");
+		expect(calls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2026-01-10&newest=2026-01-10");
+		expect(inserted(calls, "intervals_raw/tables/wellness").map((r) => r.json.date)).toEqual(["2026-01-10"]);
+		expect(JSON.parse(db.morning.get("2026-01-10") ?? "{}")).toEqual(filled);
+		expect(posted(calls)).toEqual([]);
+	});
+
+	it("欠けた値がまだ届いていなければ何も書かない", async () => {
+		const env = await makeEnv();
+		(env.DB as unknown as FakeD1).morning.set("2026-01-10", JSON.stringify({ date: "2026-01-10", hrv: null, resting_hr: 2, sleep_secs: null }));
+		const calls = mockFetch({ wellness: Response.json([{ id: "2026-01-10", hrv: null, restingHR: 2, sleepSecs: null }]) });
+		expect(await lateMorning(env, EVENING)).toBe("waiting");
+		expect(calls.filter((c) => c.url.includes("bigquery"))).toEqual([]);
+	});
+
+	it("今日の行がそろっていれば intervals.icu を読まない", async () => {
+		const env = await makeEnv();
+		(env.DB as unknown as FakeD1).morning.set(
+			"2026-01-10",
+			JSON.stringify({ date: "2026-01-10", hrv: 1, resting_hr: 2, sleep_secs: 3, sleep_start: "2026-01-09T14:00:00Z" }),
+		);
+		const calls = mockFetch({});
+		expect(await lateMorning(env, EVENING)).toBe("complete");
+		expect(calls).toEqual([]);
+	});
+});
+
 describe("scheduled", () => {
 	it("JST の時は UTC の 0 時をまたいで数える", () => {
 		expect(jstHour(Date.parse("2026-01-09T20:00:00Z"))).toBe(5);
@@ -361,7 +399,7 @@ describe("scheduled", () => {
 		expect(jstHour(Date.parse("2026-01-10T03:00:00Z"))).toBe(12);
 	});
 
-	it("朝は今日の wellness だけを見て、12 時は 14 日を取り直す", async () => {
+	it("朝と 13 時以降は今日の wellness だけを見て、12 時は 14 日を取り直す", async () => {
 		const morningCalls = mockFetch({});
 		await scheduled(Date.parse("2026-01-10T01:50:00Z"), await makeEnv());
 		expect(morningCalls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2026-01-10&newest=2026-01-10");
@@ -370,6 +408,11 @@ describe("scheduled", () => {
 		const noonCalls = mockFetch({});
 		await scheduled(Date.parse("2026-01-10T03:00:00Z"), await makeEnv());
 		expect(noonCalls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2025-12-28&newest=2026-01-10");
+		vi.unstubAllGlobals();
+
+		const eveningCalls = mockFetch({});
+		await scheduled(EVENING.getTime(), await makeEnv());
+		expect(eveningCalls.find((c) => c.url.includes("/wellness"))?.url).toContain("oldest=2026-01-10&newest=2026-01-10");
 	});
 });
 

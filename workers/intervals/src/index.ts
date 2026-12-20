@@ -264,6 +264,36 @@ export async function finishMorning(env: Bindings, now: Date = new Date()): Prom
 	return "incomplete";
 }
 
+// 13〜23 時の毎時: 時計の同期が遅れて昼過ぎに届いた睡眠や HRV を拾う。今日の行に欠けた値が intervals.icu に届いていれば、今日の分を書き直す。
+// Discord には送らない（11 時に送った後なので）
+export async function lateMorning(env: Bindings, now: Date = new Date()): Promise<"complete" | "waiting" | "filled"> {
+	const today = jstDate(now);
+	const stored = await env.DB.prepare("SELECT row FROM morning WHERE date = ?").bind(today).first<string>("row");
+	const row = stored === null ? {} : (JSON.parse(stored) as Record<string, unknown>);
+	// intervals.icu の名前と mart の列名の組
+	const missing = (
+		[
+			["hrv", "hrv"],
+			["restingHR", "resting_hr"],
+			["sleepSecs", "sleep_secs"],
+		] as const
+	)
+		.filter(([, column]) => typeof row[column] !== "number")
+		.map(([key]) => key);
+	if (missing.length === 0) {
+		await refillSleepTimes(env, today, now);
+		return "complete";
+	}
+
+	const creds = credentials(env);
+	const wellness = await fetchWellness(creds.intervalsApiKey, { oldest: today, newest: today });
+	const todays = wellness.find((w) => w.id === today);
+	if (!todays || !missing.some((key) => typeof todays[key] === "number")) return "waiting";
+
+	await ingestToday(env, creds, todays, now);
+	return "filled";
+}
+
 // 入眠と起床の時刻は Home Assistant から intervals.icu の数字より遅れて届くことがあるので、送った後も届くまで mart を作り直す
 async function refillSleepTimes(env: Bindings, today: string, now: Date): Promise<void> {
 	const row = await env.DB.prepare("SELECT row FROM morning WHERE date = ?").bind(today).first<string>("row");
@@ -331,6 +361,11 @@ export async function scheduled(scheduledTime: number, env: Bindings, cron?: str
 	if (hour === 11) {
 		const result = await finishMorning(env, now);
 		console.log("morning finish", { result });
+		return;
+	}
+	if (hour >= 13) {
+		const result = await lateMorning(env, now);
+		console.log("late morning", { result });
 		return;
 	}
 	await run(env, now);
