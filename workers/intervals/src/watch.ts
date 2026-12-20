@@ -10,8 +10,15 @@ export type WatchBody = {
 	date: string;
 	hrv: Trend;
 	rhr: Trend;
-	// values は日ごとの睡眠の分、minutes と start / end は今日の分
-	sleep: { values: (number | null)[]; minutes: number | null; start: number | null; end: number | null };
+	// values・starts・ends は日ごとの睡眠の分と入眠・起床の時刻、minutes と start / end は今日の分
+	sleep: {
+		values: (number | null)[];
+		starts: (number | null)[];
+		ends: (number | null)[];
+		minutes: number | null;
+		start: number | null;
+		end: number | null;
+	};
 };
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -53,21 +60,24 @@ function pastDates(today: string): string[] {
 
 export function watchBody(rows: MorningRow[], today: string): WatchBody {
 	const dates = pastDates(today);
-	const last = rows.find((r) => r.date === today);
 	const byDate = new Map(rows.map((r) => [r.date, r]));
 	const sleepValues = dates.map((d) => {
 		const secs = num(byDate.get(d)?.sleep_secs);
 		return secs === null ? null : Math.round(secs / 60);
 	});
+	const starts = dates.map((d) => jstMinuteOfDay(byDate.get(d)?.sleep_start));
+	const ends = dates.map((d) => jstMinuteOfDay(byDate.get(d)?.sleep_end));
 	return {
 		date: today,
 		hrv: trend(rows, dates, "hrv"),
 		rhr: trend(rows, dates, "resting_hr"),
 		sleep: {
 			values: sleepValues,
+			starts,
+			ends,
 			minutes: sleepValues[sleepValues.length - 1] ?? null,
-			start: jstMinuteOfDay(last?.sleep_start),
-			end: jstMinuteOfDay(last?.sleep_end),
+			start: starts[starts.length - 1] ?? null,
+			end: ends[ends.length - 1] ?? null,
 		},
 	};
 }
