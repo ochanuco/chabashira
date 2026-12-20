@@ -42,6 +42,7 @@ async function makeEnv(): Promise<Bindings & { DB: D1Database }> {
 		CF_ACCESS_CLIENT_ID: "access-id",
 		CF_ACCESS_CLIENT_SECRET: "access-secret",
 		MORNING_URL: "https://lifelog.example/view/morning",
+		WATCH_ACCESS_CLIENT_ID: "",
 		DISCORD_WEBHOOK_URL: "https://discord.example/webhook",
 	};
 }
@@ -399,10 +400,10 @@ describe("家の空気", () => {
 });
 
 describe("handleFetch", () => {
-	async function signer(aud = "example-aud") {
+	async function signer(aud = "example-aud", claims: Record<string, string> = { email: "owner@example.com" }) {
 		const { publicKey, privateKey } = await generateKeyPair("RS256");
 		const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(publicKey)), alg: "RS256" }] });
-		const token = await new SignJWT({ email: "owner@example.com" })
+		const token = await new SignJWT(claims)
 			.setProtectedHeader({ alg: "RS256" })
 			.setIssuer("https://example.cloudflareaccess.com")
 			.setAudience(aud)
@@ -459,6 +460,17 @@ describe("handleFetch", () => {
 		expect(body.hrv.values).toEqual([null, null, null, null, null, null, 41]);
 		expect(body.sleep.minutes).toBe(10);
 		expect((await handleFetch(get("/watch"), env, MORNING, keys)).status).toBe(403);
+	});
+
+	it("時計の service token は /watch だけを読め、ほかの token は今までどおり読める", async () => {
+		const env = { ...(await makeEnv()), WATCH_ACCESS_CLIENT_ID: "watch-client.access" };
+		const watch = await signer("example-aud", { common_name: "watch-client.access" });
+		expect((await handleFetch(get("/watch", watch.token), env, MORNING, watch.keys)).status).toBe(200);
+		expect((await handleFetch(get("/api/morning", watch.token), env, MORNING, watch.keys)).status).toBe(403);
+		expect((await handleFetch(rpc({ jsonrpc: "2.0", id: 1, method: "ping" }, watch.token), env, MORNING, watch.keys)).status).toBe(403);
+
+		const other = await signer("example-aud", { common_name: "other-client.access" });
+		expect((await handleFetch(get("/api/morning", other.token), env, MORNING, other.keys)).status).toBe(200);
 	});
 
 	it("/view/air はページを返し、/api/air は置き場所の順に写しを返す", async () => {

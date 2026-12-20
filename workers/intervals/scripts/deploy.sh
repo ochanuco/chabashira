@@ -22,6 +22,7 @@ secrets=(
   DISCORD_WEBHOOK_URL
   GATUS_URL
   MORNING_URL
+  WATCH_ACCESS_CLIENT_ID
 )
 
 missing=()
